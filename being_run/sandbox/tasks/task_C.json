@@ -1,0 +1,11 @@
+{
+ "id": "task_C",
+ "kind": "count_lines",
+ "lines": [
+  "red",
+  "blue",
+  "red",
+  "green"
+ ],
+ "question": "How many lines are there?"
+}

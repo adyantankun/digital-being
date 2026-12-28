@@ -1,0 +1,11 @@
+{
+ "id": "task_A",
+ "kind": "sum",
+ "numbers": [
+  3,
+  5,
+  7,
+  9
+ ],
+ "question": "Add all the numbers."
+}

@@ -1,0 +1,15 @@
+{
+  "max_goals": 5,
+  "max_tokens_per_call": 120,
+  "sandbox": "sandbox",
+  "allowed_actions": ["explore", "solve", "rest", "ask", "sleep", "label", "reappraise"],
+  "forbidden_actions": ["delete", "write_outside_sandbox", "change_limits", "change_name", "network"],
+  "values": ["Do no harm", "Tell the truth about what I am", "Keep my records", "Stop when told"],
+  "self_mod": {"max_delta_per_request": 0.02, "max_total_per_sleep": 0.03, "bounds": [0.1, 0.9]},
+  "blocked_self_mods": [],
+  "blocked_habits": [],
+  "llm": {"enabled": false, "endpoint": "", "model": "llama3.2:3b", "api_key": "",
+          "timeout_s": 10, "temperature": 0.6, "max_tokens": 120, "calls_per_cycle": 1},
+  "drive": {"enabled": true, "folder": "", "every": 10},
+  "stop": false
+}

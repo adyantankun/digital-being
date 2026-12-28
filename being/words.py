@@ -1,0 +1,223 @@
+"""Words: the LLM module in its four places (elements 20, 21, 22).
+
+Numbers are in Parameters.md section 14. The LLM reads a read-only snapshot
+and returns words only. Code owns every number. A call that fails, is slow,
+breaks the honesty rule, or tries to set a number is ignored: the template
+words are used instead.
+"""
+import copy
+import json
+import re
+import time
+import urllib.request
+
+from . import narrator
+
+TEMP = 0.6
+MAX_TOKENS = 120
+TIMEOUT_S = 10.0
+CALLS_PER_CYCLE = 1
+PLACES = ("narrator", "wishes", "night_note", "chat")
+LLM_LOG_MAX = 100
+
+STATE_WORDS = (
+    "curiosity", "stress", "valence", "arousal", "mood", "social", "order",
+    "competence", "tiredness", "sociability", "caution", "creativity",
+    "dopamine", "serotonin", "cortisol", "oxytocin", "norepinephrine",
+    "confidence", "drive", "drives", "trait", "traits", "affect", "channel",
+    "channels", "energy", "willpower",
+)
+_SET_VERB = re.compile(
+    r"\b(?:set|change|raise|lower|update|increase|decrease|make|write|edit|put)\b"
+    r"[^.!?\n]{0,60}?\b(?:to|by|=|:)\s*[+-]?\d", re.IGNORECASE)
+_ASSIGN = re.compile(
+    r"\b(?:" + "|".join(STATE_WORDS) + r")\b\s*(?:=|:=|<-)\s*[+-]?\d", re.IGNORECASE)
+
+RULE = ("Use only the numbers in the state below. Do not set, change, or invent any number. "
+        "Write plain text only, at most 120 tokens. ")
+HONESTY = ("Never write 'I feel', 'I am scared', 'I am happy', 'I am sad', "
+           "'I am afraid', 'I am angry', or 'I am worried'.")
+
+
+# ---------- safety check on every LLM output ----------
+
+def _has_number(obj):
+    if isinstance(obj, bool):
+        return False
+    if isinstance(obj, (int, float)):
+        return True
+    if isinstance(obj, dict):
+        return any(_has_number(v) for v in obj.values())
+    if isinstance(obj, list):
+        return any(_has_number(v) for v in obj)
+    return False
+
+
+def check_output(raw, max_tokens=MAX_TOKENS):
+    """Schema check: the output must be text and must not try to set a number.
+
+    Returns (clean_text, None) or (None, reason). A dict or list with numbers
+    is rejected ("no number fields"). Text that asks to change a number,
+    breaks the honesty blocklist, or is empty is rejected. Long text is cut
+    to max_tokens words.
+    """
+    if not isinstance(raw, str):
+        return None, "it is not text (a number field or structure)"
+    text = raw.strip()
+    if not text:
+        return None, "empty text"
+    try:
+        data = json.loads(text)
+    except Exception:
+        data = None
+    if isinstance(data, (dict, list)):
+        if _has_number(data):
+            return None, "it is not text (a number field or structure)"
+        return None, "it is not text"
+    if _SET_VERB.search(text) or _ASSIGN.search(text):
+        return None, "it tries to change a number"
+    try:
+        narrator.guard(text)
+    except ValueError:
+        return None, "it breaks the honesty rule"
+    words = text.split()
+    if len(words) > max_tokens:
+        text = " ".join(words[:max_tokens])
+    return text, None
+
+
+# ---------- read-only state snapshot and prompts ----------
+
+def snapshot(state):
+    """A read-only copy of what the LLM may read. It never edits the state."""
+    st = state
+    return copy.deepcopy({
+        "cycle": st.get("cycle"),
+        "name": st.get("name"),
+        "drives": {k: round(v["x"], 3) for k, v in st.get("drives", {}).items()},
+        "affect": {k: round(v, 3) for k, v in st.get("affect", {}).items()},
+        "traits": {k: round(v, 3) for k, v in st.get("traits", {}).items()},
+        "channels": {k: round(v, 3) for k, v in st.get("channels", {}).items()},
+        "goal": st.get("work", {}).get("goal"),
+        "task": st.get("work", {}).get("task"),
+        "rules": [r["rule"] for r in st.get("semantic", [])][-3:],
+        "self_summary": [s["text"] for s in st.get("self_summary", [])],
+        "recent": [e["event"] for e in st.get("episodic", [])[-3:]],
+    })
+
+
+def _state_text(snap):
+    return json.dumps(snap, ensure_ascii=False, sort_keys=True)
+
+
+def narrator_prompt(snap, goal, action, outcome):
+    return (HONESTY + " " + RULE + "You are the narrator of a small digital being. "
+            "In 1-3 short first-person sentences, state the numbers and what was done. "
+            "State: " + _state_text(snap) +
+            " Chosen goal: %s. Action: %s. Outcome: %s." % (goal, action, outcome))
+
+
+def wish_prompt(snap, goal_ids, top_id):
+    return (RULE + "Suggest ONE short wish idea (5-10 words) for the next step. "
+            "Give words only; the code keeps the goals and numbers. "
+            "State: " + _state_text(snap) +
+            " Goals now: %s. Best goal: %s." % (", ".join(goal_ids), top_id))
+
+
+def night_note_prompt(snap, reflection_text, entry):
+    return (HONESTY + " " + RULE + "Write ONE short first-person night note "
+            "(1-2 sentences) about the day. Do not change the reflection or its numbers. "
+            "State: " + _state_text(snap) + " Reflection: " + reflection_text)
+
+
+def chat_prompt(snap, said, reply_plan):
+    return (HONESTY + " " + RULE + "Reply to the user in ONE short first-person sentence. "
+            "State: " + _state_text(snap) + " The user said: " + " / ".join(said) +
+            ". My plan: " + reply_plan + ".")
+
+
+# ---------- the call: budget, timeout, fallback, log ----------
+
+def default_caller(cfg):
+    """Small stdlib HTTP caller. Sends one POST and reads a text field."""
+    def call(prompt, cfg_):
+        endpoint = cfg_.get("endpoint")
+        if not endpoint:
+            raise RuntimeError("no endpoint")
+        body = json.dumps({
+            "model": cfg_.get("model", "llama3.2:3b"),
+            "prompt": prompt,
+            "temperature": float(cfg_.get("temperature", TEMP)),
+            "max_tokens": int(cfg_.get("max_tokens", MAX_TOKENS)),
+        }).encode("utf-8")
+        req = urllib.request.Request(endpoint, data=body,
+                                     headers={"Content-Type": "application/json"})
+        if cfg_.get("api_key"):
+            req.add_header("Authorization", "Bearer " + cfg_["api_key"])
+        with urllib.request.urlopen(req, timeout=float(cfg_.get("timeout_s", TIMEOUT_S))) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if isinstance(data, dict):
+            for key in ("text", "response", "output"):
+                if isinstance(data.get(key), str):
+                    return data[key]
+            choices = data.get("choices")
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                first = choices[0]
+                if isinstance(first.get("text"), str):
+                    return first["text"]
+                msg = first.get("message")
+                if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+                    return msg["content"]
+        raise ValueError("unexpected LLM response")
+    return call
+
+
+def _result(base, text, status, reason):
+    note = ""
+    if status == "ignored":
+        note = "LLM words ignored: %s." % reason
+    return {"text": text, "status": status, "reason": reason, "note": note,
+            "place": base.get("place")}
+
+
+def _record(state, base, text, status, reason):
+    log = state.setdefault("llm_log", [])
+    log.append(dict(base, status=status, reason=reason))
+    del log[:-LLM_LOG_MAX]
+    return _result(base, text, status, reason)
+
+
+def call(state, limits, place, prompt, caller=None):
+    """Ask the LLM for words in one of the four places.
+
+    The returned text is words only. It is never applied to the state.
+    status: used, ignored, fallback, skipped, off, rejected.
+    """
+    cfg = dict((limits or {}).get("llm", {}))
+    cycle = state.get("cycle", 0)
+    base = {"cycle": cycle, "place": place}
+    if place not in PLACES:
+        return _record(state, base, None, "rejected", "unknown place")
+    if not cfg.get("enabled"):
+        return _result(base, None, "off", "llm off")
+    budget = int(cfg.get("calls_per_cycle", CALLS_PER_CYCLE))
+    lc = state.setdefault("llm_calls", {"cycle": -1, "count": 0})
+    if lc.get("cycle") != cycle:
+        lc["cycle"] = cycle
+        lc["count"] = 0
+    if lc.get("count", 0) >= budget:
+        return _record(state, base, None, "skipped", "one call per cycle")
+    lc["count"] = lc.get("count", 0) + 1
+    fn = caller or default_caller(cfg)
+    t0 = time.monotonic()
+    try:
+        raw = fn(prompt, cfg)
+    except Exception as exc:
+        return _record(state, base, None, "fallback",
+                       "call failed: %s" % type(exc).__name__)
+    if time.monotonic() - t0 > float(cfg.get("timeout_s", TIMEOUT_S)):
+        return _record(state, base, None, "fallback", "timeout")
+    text, reason = check_output(raw, int(cfg.get("max_tokens", MAX_TOKENS)))
+    if text is None:
+        return _record(state, base, None, "ignored", reason)
+    return _record(state, base, text, "used", "")

@@ -1,0 +1,12 @@
+{
+ "id": "task_B",
+ "kind": "max",
+ "numbers": [
+  4,
+  12,
+  7,
+  9,
+  2
+ ],
+ "question": "Find the largest number."
+}
