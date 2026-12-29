@@ -1,6 +1,6 @@
 # Digital Being — Complete Project Documentation
 
-This file is the full reference for the Digital Being project. It explains what the
+This file is the full reference for the Digital Being private project. It explains what the
 project is, how it runs, what every part does, every number in the code, every
 research source used, what was taken from it and what was not, and what is planned
 next. Read it top to bottom the first time. After that, jump to the section you need.
@@ -9,20 +9,19 @@ next. Read it top to bottom the first time. After that, jump to the section you 
 
 ## 1. What this project is
 
-Digital Being is a small Python program. It simulates one being that lives in a
-loop. The being has numbers that act like needs, feelings, a mood and a small
-self. It solves small tasks, forms habits, sleeps, reads its own log, and asks to
+Digital Being is a program. It simulates one being that lives in a
+loop. The being has numbers that act like needs, feelings, a mood and a
+self. It solves tasks, forms habits, sleeps, reads its own log, and asks to
 change small things about itself. It may only change itself during sleep and only
-inside strict limits.
+inside limits.
 
 The words come from a template or from a language model (LLM). The LLM may only
 talk about the numbers. It never changes them. Code owns every number.
 
-This is a simulation. The being is not conscious and does not really feel. A state
-called "stress" is a number in a file. The honest line is: the numbers cause
-behaviour, and we do not claim the being really feels or is a person.
+This is a simulation. The main motive is to challenge being's conscious and check does he really feel. A state
+called "stress" is a number in a file same as "stress" is a chemical change.
 
-The project uses plain Python 3 only. You do not need to install other packages.
+The project uses plain Python 3. You do not need to install other packages.
 It runs on Google Colab for free, or on your own computer.
 
 Status today: Steps 0 to 9 are done. The being runs on its own for hours, saves
