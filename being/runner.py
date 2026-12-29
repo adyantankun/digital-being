@@ -25,11 +25,13 @@ import threading
 import time
 
 from .loop import Being
+from .store import Store
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_HOME = os.path.join(os.path.dirname(PACKAGE_DIR), "being_run")
 DEFAULT_SEED = 7
 DEFAULT_CHECKPOINT_EVERY = 500
+DEFAULT_PACE_SECONDS = 2.0
 STOP_FILE = "STOP"
 CHECKPOINT_LOG = "checkpoints.jsonl"
 SESSION_LOG = "runner_sessions.jsonl"
@@ -89,6 +91,44 @@ def request_stop(home=None):
     return path
 
 
+def backup_home(home=None, label=None):
+    """Snapshot the whole home (state, log, limits, sandbox, backups).
+
+    Returns the snapshot folder, or None when the home has no saved state yet.
+    """
+    home = os.path.abspath(home or DEFAULT_HOME)
+    return Store(home).snapshot(label=label)
+
+
+def restore_home(home=None, snapshot=None):
+    """Restore the latest (or a named) snapshot into the home.
+
+    If the home already has state, it is snapshotted first as before-restore-*.
+    Returns the snapshot folder used, or None when none exists.
+    """
+    home = os.path.abspath(home or DEFAULT_HOME)
+    return Store(home).restore(snapshot=snapshot)
+
+
+def daily_backup(home=None):
+    """Keep one snapshot for today (updated on each start)."""
+    home = os.path.abspath(home or DEFAULT_HOME)
+    return Store(home).snapshot(label="daily-" + time.strftime("%Y-%m-%d"))
+
+
+def pace_seconds(home=None, pace=None):
+    """Seconds between cycle starts: explicit value, limits.json, or default 2 s."""
+    if pace is not None:
+        return max(0.0, float(pace))
+    home = os.path.abspath(home or DEFAULT_HOME)
+    path = os.path.join(home, "limits.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return max(0.0, float(json.load(f).get("pace_seconds", DEFAULT_PACE_SECONDS)))
+    except (OSError, ValueError, TypeError):
+        return DEFAULT_PACE_SECONDS
+
+
 def clear_stop(home=None):
     """Turn the stop flag off: remove STOP and set limits.json stop to false.
 
@@ -114,12 +154,13 @@ def clear_stop(home=None):
 
 # ---------- The run ----------
 def run(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
-        checkpoint_every=DEFAULT_CHECKPOINT_EVERY, progress=None):
+        checkpoint_every=DEFAULT_CHECKPOINT_EVERY, progress=None, pace=None):
     """Run the being in ``home`` and return the session summary.
 
     cycles: stop after this many cycles in this session (None = no limit).
     hours:  stop after this many hours (None = no limit).
     With neither limit the run goes on until the stop flag is on.
+    pace:   seconds between cycle starts (None = limits pace_seconds, default 2).
     progress: optional callable(entry); called with each checkpoint and once
     with the final summary. A run that finds the stop flag on does nothing.
     """
@@ -132,6 +173,9 @@ def run(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
     b = Being(home, seed=seed)
     st = b.state
     start_cycle = st["cycle"]
+    pace = pace_seconds(home, pace)
+    if os.path.exists(b.store.state_path):
+        daily_backup(home)
     done = 0
     checkpoints = 0
     reason = "stop flag" if stop_flag(home) else None
@@ -143,10 +187,18 @@ def run(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
         if max_seconds is not None and time.time() - started >= max_seconds:
             reason = "time up"
             break
+        tick_started = time.time()
         if b.tick() == "stopped":
             reason = "stop flag"
             break
         done += 1
+        if pace > 0:
+            wait = pace - (time.time() - tick_started)
+            if max_seconds is not None:
+                left = max_seconds - (time.time() - started)
+                wait = min(wait, left)
+            if wait > 0:
+                time.sleep(wait)
         if done % checkpoint_every == 0:
             now = time.time()
             elapsed = now - started
@@ -172,6 +224,7 @@ def run(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
         "sleeps": st["sleeps"], "memories": len(st["episodic"]),
         "rules": len(st["semantic"]),
         "habits_stored": len(st.get("procedural", {})),
+        "pace_seconds": pace,
         "checkpoints": checkpoints,
         "state_bytes": os.path.getsize(state_path) if os.path.exists(state_path) else 0,
         "home": home,
@@ -254,7 +307,7 @@ def _print_progress(entry):
 
 # ---------- Background run for a notebook (Colab) ----------
 def start(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
-          checkpoint_every=DEFAULT_CHECKPOINT_EVERY, progress=_print_progress):
+          checkpoint_every=DEFAULT_CHECKPOINT_EVERY, progress=_print_progress, pace=None):
     """Start a run in a background thread and return the thread at once.
 
     The thread keeps running while the notebook does other cells. Call
@@ -272,7 +325,8 @@ def start(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
         def work():
             try:
                 holder["summary"] = run(home, cycles=cycles, hours=hours, seed=seed,
-                                        checkpoint_every=checkpoint_every, progress=progress)
+                                        checkpoint_every=checkpoint_every, progress=progress,
+                                        pace=pace)
             except Exception as exc:      # a run must not die silently in a thread
                 holder["error"] = "%s: %s" % (type(exc).__name__, exc)
 
@@ -339,6 +393,12 @@ def main(argv=None):
     p.add_argument("--cycles", type=int, default=None, help="stop after this many cycles")
     p.add_argument("--seed", type=int, default=DEFAULT_SEED)
     p.add_argument("--checkpoint-every", type=int, default=DEFAULT_CHECKPOINT_EVERY)
+    p.add_argument("--pace", type=float, default=None,
+                   help="seconds between cycles (default: limits pace_seconds, 2)")
+    p.add_argument("--backup", action="store_true",
+                   help="snapshot the home now and exit")
+    p.add_argument("--restore", nargs="?", const="", default=None, metavar="SNAPSHOT",
+                   help="restore the latest or named snapshot and exit")
     p.add_argument("--status", action="store_true", help="print the state on disk and exit")
     p.add_argument("--stop", action="store_true", help="turn the stop flag on and exit")
     p.add_argument("--clear-stop", action="store_true", help="turn the stop flag off and exit")
@@ -350,6 +410,14 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.stop:
         print("Stop flag on: " + request_stop(a.home))
+        return 0
+    if a.backup:
+        path = backup_home(a.home)
+        print("Snapshot: " + path if path else "No saved state yet. Nothing to back up.")
+        return 0
+    if a.restore is not None:
+        path = restore_home(a.home, a.restore or None)
+        print("Restored from: " + path if path else "No snapshot found. Nothing was restored.")
         return 0
     if a.clear_stop:
         print("Stop flag cleared." if clear_stop(a.home) else "No stop flag was on.")
@@ -365,7 +433,7 @@ def main(argv=None):
         print(format_status(status(a.home)))
         return 0
     res = run(home=a.home, cycles=a.cycles, hours=a.hours, seed=a.seed,
-              checkpoint_every=a.checkpoint_every,
+              checkpoint_every=a.checkpoint_every, pace=a.pace,
               progress=None if a.quiet else _print_progress)
     if res["cycles"] == 0 and res["stop_reason"] == "stop flag":
         print("The stop flag is on. Nothing ran. (Turn it off with: python -m being.runner --clear-stop)")

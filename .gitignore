@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+# His home holds private state and conversations. Never commit it.
+/being_run/
+# Local full-home backups made before code changes.
+/being_home_backups/

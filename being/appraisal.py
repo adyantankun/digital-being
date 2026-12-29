@@ -5,7 +5,7 @@ Step 3 (Parameters.md section 11) makes the appraisal fuller (causality, control
 norm fit), adds the burst fade, the serotonin-like patience channel, and makes
 unlocks add a small valence bonus on their own event kind.
 """
-from .drives import clamp
+from .drives import clamp, unmet_need
 from .memory import UNLOCKS
 
 DEFAULTS = {"newness": 0.0, "goal_fit": 0.0, "certainty": 0.5,
@@ -24,6 +24,8 @@ SEROTONIN_GAIN = 0.02
 SEROTONIN_DECAY = 0.95
 GAMMA_BASE = 0.8             # discount factor for a later reward
 GAMMA_GAIN = 0.1             # +0.05 at most (at serotonin-like 1.0)
+NEED_CHANGE_GAIN = 2.0       # valence gain from need relief
+UNMET_WEIGHT = 0.8           # valence drop from current unmet need
 
 
 def effective_newness(newness, seen):
@@ -102,11 +104,13 @@ def fade(state):
     return aff
 
 
-def appraise(state, event, regulation=None):
+def appraise(state, event, regulation=None, need_change=None, unmet=None):
     """Six checks -> valence and arousal (the fast burst) and a slow mood.
 
     regulation='label' applies the affect-labeling prediction to the burst:
     a negative valence moves 10% toward zero, arousal drops 10%.
+    Unmet need now and the change in need from the action enter valence, so a
+    starved being can have negative mood and recover when its needs are met.
     """
     e = dict(DEFAULTS)
     e.update(event)
@@ -119,7 +123,10 @@ def appraise(state, event, regulation=None):
             + 0.1 * e["control"] * fit            # I could change it
             + 0.1 * (e["norm_fit"] - 1.0))        # breaking a value lowers it
     bonus = unlock_bonus(state, e.get("kind"), fit)
-    valence = clamp((base + bonus) * gain, -1.0, 1.0)
+    change = 0.0 if need_change is None else float(need_change)
+    missing = unmet_need(state["drives"]) if unmet is None else float(unmet)
+    valence = clamp((base + bonus) * gain + NEED_CHANGE_GAIN * change
+                    - UNMET_WEIGHT * missing, -1.0, 1.0)
     arousal = clamp((0.6 * abs(n) + 0.4 * abs(fit) + 0.5 * stress
                      + 0.2 * abs(e["causality"])
                      + 0.2 * abs(e["control"] - 0.5)) * gain, 0.0, 1.0)
@@ -139,4 +146,6 @@ def appraise(state, event, regulation=None):
         "arousal": aff["arousal"],
         "mood": aff["mood"],
         "gain": round(gain, 4),
+        "need_change": round(change, 4),
+        "unmet": round(missing, 4),
     }

@@ -29,6 +29,28 @@ LABEL_VALENCE_AT = -0.15 # or when valence is below this
 LABEL_BONUS = 0.6
 REAPPRAISE_VALENCE_AT = -0.05
 REAPPRAISE_BONUS = 0.6
+# --- Phase 1: one effect table for predictions and actions; learned values ---
+LEARNED_WEIGHT = 0.5     # goal score += 0.5 * learned value q[action:task]
+EFFECTS = {
+    "explore": {"curiosity": 0.20, "competence": 0.02, "order": -0.02},
+    "solve": {"competence": 0.15, "order": 0.08},      # +0.10 - 0.02 cost
+    "rest": {"stress": -0.10, "order": -0.02},
+    "ask": {"order": -0.02},                           # the reply is not an effect
+    "label": {"stress": -0.02, "order": -0.02},
+    "reappraise": {"stress": -0.02, "order": -0.02},
+    "sleep": {"order": 0.0},
+}
+FAILURE_EFFECTS = {"solve": {"competence": -0.02, "stress": 0.05, "order": -0.02}}
+
+
+def q_key(action, task=None):
+    """Learned-value key for any action. Task actions keep the old key form."""
+    return "%s:%s" % (action, task) if task else action
+
+
+def effects_for(action):
+    """Copy of the one effect table entry for an action."""
+    return dict(EFFECTS.get(action, {}))
 
 
 def information_gap(seen):
@@ -67,11 +89,11 @@ def regulate_candidate(state):
     if ep is not None and val < REAPPRAISE_VALENCE_AT:
         return {"id": "reappraise", "action": "reappraise", "task": None,
                 "drive": "stress", "trait": "creativity", "feasibility": 1.0,
-                "effects": {"stress": -0.02}, "gap": 0.0, "curiosity": 0.0}
+                "effects": effects_for("reappraise"), "gap": 0.0, "curiosity": 0.0}
     ok = val < LABEL_VALENCE_AT or aro > LABEL_AROUSAL_AT
     return {"id": "label", "action": "label", "task": None,
             "drive": "stress", "trait": "caution", "feasibility": 1.0 if ok else 0.0,
-            "effects": {"stress": -0.02}, "gap": 0.0, "curiosity": 0.0}
+            "effects": effects_for("label"), "gap": 0.0, "curiosity": 0.0}
 
 
 def predicted_reward(state, effects):
@@ -99,7 +121,7 @@ def generate(state, world):
         "drive": "curiosity", "trait": "curiosity",
         "feasibility": (1.0 if target else 0.0) * (
             LOW_EXPLORE if state["channels"].get("cortisol", 0.5) > CORTISOL_HIGH else 1.0),
-        "effects": {"curiosity": 0.20, "competence": 0.02},
+        "effects": effects_for("explore"),
         "gap": information_gap(state["seen"].get(target or "", 0)),
         "curiosity": cur.get(target, 0.0),
     })
@@ -111,14 +133,14 @@ def generate(state, world):
         "id": "solve " + (best or "?"), "action": "solve", "task": best,
         "drive": "competence", "trait": "creativity",
         "feasibility": 0.9 if best else 0.0,
-        "effects": {"competence": 0.15, "order": 0.10},
+        "effects": effects_for("solve"),
         "gap": information_gap(state["seen"].get(best or "", 0)),
         "curiosity": cur.get(best, 0.0),
     })
     out.append({
         "id": "rest", "action": "rest", "task": None,
         "drive": "stress", "trait": "caution", "feasibility": 1.0,
-        "effects": {"stress": -0.10}, "gap": 0.0, "curiosity": 0.0,
+        "effects": effects_for("rest"), "gap": 0.0, "curiosity": 0.0,
     })
     ask_ok = state["cycle"] - state.get("last_ask", -ASK_GAP) >= ASK_GAP
     about = social.ask_target(state, ids) if ask_ok else None
@@ -127,7 +149,7 @@ def generate(state, world):
         "id": "ask", "action": "ask", "task": None, "about": about,
         "drive": "social", "trait": "sociability",
         "feasibility": 0.8 if ask_ok else 0.0,
-        "effects": {"social": 0.25}, "gap": 0.0, "curiosity": 0.0,
+        "effects": effects_for("ask"), "gap": 0.0, "curiosity": 0.0,
     })
     out.append(regulate_candidate(state))
     for c in out:
@@ -142,6 +164,8 @@ def score(state, c):
     push_w = clamp(need(state["drives"], c["drive"]))
     trait = state["traits"][c["trait"]]
     s = push_w * (0.5 + trait) + 0.5 * c["predicted_reward"]
+    q = state.get("q", {}).get(q_key(c["action"], c.get("task")), 0.0)
+    s += LEARNED_WEIGHT * q
     if c.get("pushed"):
         s += PUSH_BONUS
     mood = state.get("affect", {}).get("mood", 0.0)

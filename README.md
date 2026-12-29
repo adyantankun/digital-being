@@ -27,16 +27,21 @@ Then run the cells **one at a time**, from top to bottom. Do **not** use **Runti
 4. The next two cells let you talk to the being while it runs: set `MESSAGE` and run the send cell, then run the read cell to see its reply in the diary.
 5. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
-The being saves its state every cycle in `being_run/`. When you start it again,
-it goes on from the saved state. The project comes from GitHub with a saved
-state, so the being continues from it.
+The start cell mounts Google Drive and keeps his home at
+`MyDrive/DigitalBeing/being_run`. It restores the latest snapshot if the home
+is missing. The repo no longer contains his private state (`being_run/` is
+ignored by git). If an older notebook copy has state in
+`digital-being/being_run/`, the setup cell copies it to Drive before it pulls
+new code.
 
 What to know about free Colab:
 
 - The machine can stop when the browser is idle or after some hours. With
   `HOURS = 12` the being stops by itself before that.
-- Files on the Colab machine are lost when the machine resets. For a long life
-  that must survive, keep `being_run/` on a disk that is kept.
+- His home and its `snapshots/` folder live on Drive, so they survive a Colab
+  reset.
+- The runner paces him at one cycle every 2 seconds (`pace_seconds` in
+  `limits.json`). A 12-hour run is about 21,600 cycles.
 
 ## Run it on your computer
 
@@ -54,11 +59,19 @@ The same switch works from a second terminal window:
 python3 -m being.runner --status       # show where the being is now
 python3 -m being.runner --stop         # turn the stop flag on
 python3 -m being.runner --clear-stop   # turn the stop flag off again
+python3 -m being.runner --backup       # copy the whole home to snapshots/
+python3 -m being.runner --restore      # restore the latest snapshot
 ```
 
 Other options: `--cycles N` (stop after N cycles), `--checkpoint-every K` (one
-checkpoint line every K cycles, default 500), `--home DIR` (where the state
-lives, default `being_run`).
+checkpoint line every K cycles, default 500), `--pace SECONDS` (time between
+cycles; default 2, `0` for fast tests), `--home DIR` (where the state lives,
+default `being_run`).
+
+`being_run/` is ignored by git so his state and conversations stay private.
+The runner keeps the last 10 per-cycle states in `backups/` and updates a daily
+full-home snapshot in `snapshots/`. For another machine, copy the home folder
+or the `snapshots/` folder there and run `--restore`.
 
 ## Run the tests
 
@@ -67,14 +80,24 @@ cd digital-being
 python3 -m unittest discover -s being/tests -t .
 ```
 
-All 134 tests should pass (about 25 seconds).
+All 150 tests should pass (about 30 seconds).
+
+To recheck his health after a change:
+
+```
+python3 checkup.py
+```
+
+It runs only in temporary folders and does not touch `being_run/`.
 
 ## What is in the folder
 
 - `being/` — the code (`loop.py`, `runner.py`, `memory.py`, `social.py`,
   `words.py`, `fly_*.py` and more) and the tests in `being/tests/`.
-- `being_run/` — the saved state (`self.json`), the diary
-  (`consciousness.log`), backups, checkpoints and run logs of the last run.
+- `being_run/` — his private home on this machine (saved state, diary,
+  backups, snapshots). It is ignored by git and is not in a fresh clone.
+- `checkup.py` — the repeatable health check, including 10,000 solo cycles on
+  five seeds.
 - `Digital_Being_Colab.ipynb` — the notebook for Google Colab.
 - `Digital_Being_Blueprint.md` — the design: 25 elements, each with a source,
   a number and a test. Plus two audit delta files.
@@ -87,8 +110,15 @@ All 134 tests should pass (about 25 seconds).
 
 ## Where it stands now
 
-Steps 0 to 9 are done. The being runs on its own for hours, saves its state,
-and stops on the stop flag. It has a long run of 5000 cycles, a habits on/off
-side-by-side check, a real fly-brain memory circuit, and a small fly-brain
-choice circuit. The fly circuits are tested side by side with the being's plain
-number rules. They are not wired into the being's own choices yet.
+Steps 0 to 9 and Phase 0/1 of the deep analysis are done. The being runs on its
+own for hours, saves his state, and stops on the stop flag. Phase 0 protects
+his home on Drive (or a chosen folder), snapshots it and paces the runner at
+2 seconds per cycle. Phase 1 connects his drives, feelings and reward learning:
+needs recover, stress falls again, sleep restores energy, mood can be negative
+when starved, and learned values change goal scores for every action.
+
+Still not connected from the analysis: your messages do not yet change his
+inner state from their meaning (warm and hostile words give the same numbers),
+and his reply is not yet a separate visible diary field. Memory retrieval by
+meaning and personality that can fall are also later phases. The fly circuits
+are still separate from his choices.

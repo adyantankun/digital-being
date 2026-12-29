@@ -230,8 +230,7 @@ class Being:
 
         ev = {"kind": "caution", "newness": 0.0, "goal_fit": 0.0, "certainty": 0.7,
               "causality": 0.5, "control": 0.5, "norm_fit": 1.0, "seen": 0}
-        key = None
-        actual = None
+        actual = 1.0
         outcome = "done"
         strategy = None
 
@@ -240,13 +239,11 @@ class Being:
             n_seen = st["seen"].get(tid, 0)
             self.world.read(tid)
             st["seen"][tid] = n_seen + 1
-            drives.change(st["drives"], "curiosity", 0.20)
-            drives.change(st["drives"], "competence", 0.02)
+            drives.apply_effects(st["drives"], goals.effects_for("explore"))
             st["counters"]["explore"] += 1
             outcome = "seen"
             ev.update({"kind": "curiosity", "newness": 1.0, "goal_fit": 0.4,
                        "certainty": 0.8, "control": 0.8, "seen": n_seen})
-            key, actual = "explore:" + tid, 1.0
         elif action == "solve":
             tid = task
             n_seen = st["seen"].get(tid, 0)
@@ -262,8 +259,7 @@ class Being:
             mind.record_strategy(st, tid, strategy, res["correct"])
             if res["correct"]:
                 outcome = "success"
-                drives.change(st["drives"], "competence", 0.15)
-                drives.change(st["drives"], "order", 0.10)
+                drives.apply_effects(st["drives"], goals.effects_for("solve"))
                 stats["success"] += 1
                 st["counters"]["solve_success"] += 1
                 ev.update({"kind": "creativity", "newness": 0.2, "goal_fit": 0.8,
@@ -271,8 +267,7 @@ class Being:
                 actual = 1.0
             else:
                 outcome = "failure"
-                drives.change(st["drives"], "competence", FAIL_COMPETENCE)
-                drives.change(st["drives"], "stress", FAIL_STRESS)
+                drives.apply_effects(st["drives"], goals.FAILURE_EFFECTS["solve"])
                 st["counters"]["frustration"] += 1
                 ev.update({"kind": "caution", "newness": 0.2, "goal_fit": -0.6,
                            "certainty": 0.7, "control": 0.3, "seen": n_seen})
@@ -281,9 +276,8 @@ class Being:
             social.record_help(st, tid, res["correct"], helped)
             if helped and res["correct"]:
                 ev["helped"] = True
-            key = "solve:" + tid
         elif action == "rest":
-            drives.change(st["drives"], "stress", -0.10)
+            drives.apply_effects(st["drives"], goals.effects_for("rest"))
             st["willpower"] = min(1.0, st.get("willpower", 1.0) + 0.05)
             outcome = "rested"
             ev.update({"kind": "caution", "newness": 0.0, "goal_fit": 0.3,
@@ -292,16 +286,20 @@ class Being:
             st["last_ask"] = st["cycle"]
             st["work"]["ask_task"] = about
             outcome = "waiting for user"
+            drives.apply_effects(st["drives"], goals.effects_for("ask"))
             ev.update({"kind": "social", "newness": 0.4, "goal_fit": -0.1,
                        "certainty": 0.5, "control": 0.3, "social": True})
         elif action == "label":
             outcome = "labelled"
+            drives.apply_effects(st["drives"], goals.effects_for("label"))
             ev.update({"kind": "caution", "newness": 0.0, "goal_fit": 0.0,
                        "certainty": 0.5, "control": 0.5, "causality": 0.5})
         elif action == "reappraise":
             ep = memory.last_negative(st)
+            drives.apply_effects(st["drives"], goals.effects_for("reappraise"))
             if ep is None:
                 outcome = "nothing to reappraise"
+                actual = 0.0
                 ev.update({"kind": "caution", "newness": 0.0, "goal_fit": 0.0,
                            "certainty": 0.5, "control": 0.5})
             else:
@@ -312,13 +310,12 @@ class Being:
         elif action == "sleep":
             outcome = "slept"
 
-        # every hand costs a little order/energy
-        drives.change(st["drives"], "order", -ACTION_COST)
-
-        app = appraisal.appraise(st, ev, regulation=("label" if action == "label" else None))
-        r_raw = need_before - drives.total_need(st["drives"])
-        if key is not None:
-            self.learn(key, actual, r_raw)
+        need_after = drives.total_need(st["drives"])
+        app = appraisal.appraise(st, ev, regulation=("label" if action == "label" else None),
+                                 need_change=need_before - need_after)
+        r_raw = need_before - need_after
+        key = goals.q_key(action, task)
+        self.learn(key, actual, r_raw)
         if action in mind.HABIT_ACTIONS and outcome in ("seen", "success", "rested", "failure"):
             mind.learn_habit(st, action, task, success=(outcome != "failure"))
         st["appraisals"].append({
@@ -359,6 +356,10 @@ class Being:
         summary["unlocks"] = memory.maybe_unlock(st, limits)
         memory.refresh_summary(st)          # after self-changes, so the summary sees them
         summary["summary_lines"] = len(st["self_summary"])
+        # Phase 1: sleep restores order/energy and lowers stress.
+        st["drives"]["order"]["x"] = max(st["drives"]["order"]["x"], drives.SLEEP_ORDER)
+        st["drives"]["stress"]["x"] = round(
+            st["drives"]["stress"]["x"] * drives.SLEEP_STRESS_FACTOR, 4)
         st["drives"]["tiredness"]["x"] = 0.10
         st["sleep_pressure"] = 0.0
         st["idle"] = 0

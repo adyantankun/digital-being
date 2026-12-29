@@ -1,4 +1,10 @@
-"""Body: six homeostatic drives (element 7). Numbers from Parameters.md v0.1."""
+"""Body: six homeostatic drives (element 7). Numbers from Parameters.md v0.1.
+
+Phase 1 health fix:
+- stress moves toward a target set by current unmet needs (it can fall again);
+- order/energy is restored in sleep (loop.sleep_once);
+- social need levels off at a floor, so a solo life does not press forever.
+"""
 import random  # noqa: F401  (rng is passed in)
 
 DRIVES = {
@@ -18,7 +24,15 @@ SLEEP_PRESSURE_AT = 1.0
 SLEEP_IDLE_AT = 20
 NOISE = 0.01
 UNMET_FOR_STRESS = 0.7
-STRESS_PER_UNMET = 0.02
+# Phase 1: social need stops decaying at this floor (need = 0.50, no endless push).
+SOCIAL_FLOOR = 0.35
+# Stress target = gain * mean unmet good need. Stress moves toward it quickly
+# enough to recover, but not in one step.
+STRESS_TARGET_GAIN = 0.8
+STRESS_RATE = 0.08
+# Sleep gives back order/energy and cuts stress to this fraction.
+SLEEP_ORDER = 0.70
+SLEEP_STRESS_FACTOR = 0.30
 
 
 def clamp(v, lo=0.0, hi=1.0):
@@ -41,8 +55,24 @@ def change(d, name, delta):
     d[name]["x"] = clamp(d[name]["x"] + delta)
 
 
+def apply_effects(d, effects):
+    """Apply one action's drive changes. The effect table lives in goals.py."""
+    for name, delta in effects.items():
+        change(d, name, delta)
+
+
 def total_need(d):
     return sum(need(d, k) for k in DRIVES)
+
+
+def unmet_need(d):
+    """Mean positive unmet need of the four good drives (0..1)."""
+    return sum(max(0.0, need(d, k)) for k in GOOD) / float(len(GOOD))
+
+
+def stress_target(d):
+    """The stress level that current unmet good needs call for."""
+    return clamp(unmet_need(d) * STRESS_TARGET_GAIN)
 
 
 def tick(state, rng):
@@ -50,10 +80,11 @@ def tick(state, rng):
     for k in GOOD:
         change(d, k, -d[k]["decay"])
     change(d, "tiredness", d["tiredness"]["decay"])
-    unmet = sum(1 for k in GOOD if need(d, k) > UNMET_FOR_STRESS)
-    change(d, "stress", -d["stress"]["decay"] + STRESS_PER_UNMET * unmet)
     for k in d:
         change(d, k, rng.uniform(-NOISE, NOISE))
+    d["social"]["x"] = max(SOCIAL_FLOOR, d["social"]["x"])
+    target = stress_target(d)
+    change(d, "stress", STRESS_RATE * (target - d["stress"]["x"]))
     streaks = state.setdefault("streaks", {})
     for k in d:
         streaks[k] = streaks.get(k, 0) + 1 if need(d, k) > PUSH else 0

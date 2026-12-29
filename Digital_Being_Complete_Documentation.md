@@ -260,8 +260,9 @@ All 25 elements have a source, a number and a test.
 
 ### 8.1 Clock loop (element 1)
 
-One cycle = one tick. A run is 50 cycles for tests. Real clock: 1 cycle per 10 s
-in the sandbox; free Colab session check every 10 cycles.
+One cycle = one tick. A run is 50 cycles for tests. The runner default is 2 s
+between cycle starts (`pace_seconds`; section 22); direct ticks in tests are
+fast. Colab keeps his home on Drive.
 
 ### 8.2 State store (element 2)
 
@@ -298,21 +299,24 @@ Text only: prints the last 5 log lines and the 6 drive values. No web page yet.
 Six numbers 0-1 that drift down and get satisfied: curiosity, social need,
 order/energy, competence, stress, tiredness.
 
+Phase 1 update (29 Dec 2026): changes below override the stress, social and
+sleep rules in this section. Exact rules: section 22 and Parameters section 19.
+
 | Drive | Start x | Set point x* | Decay per cycle | Satisfied by | Push rule |
 |-------|---------|--------------|-----------------|--------------|-----------|
 | Curiosity | 0.40 | 0.90 | 0.01 | explore a new file/place (+0.20) | need > 0.5 for 5 cycles |
-| Social need | 0.35 | 0.85 | 0.008 | user reply (+0.25) | same |
-| Order/energy | 0.60 | 0.90 | 0.006 | finish a task (+0.10), tidy | same |
+| Social need | 0.35 | 0.85 | 0.008, floor 0.35 | user reply (+0.25, up to 0.85) | same, never pushes alone at the floor |
+| Order/energy | 0.60 | 0.90 | 0.006 | finish a task (+0.10 net +0.08), sleep to at least 0.70 | same |
 | Competence | 0.45 | 0.85 | 0.007 | solve a task (+0.15); explore (+0.02) | same |
-| Stress | 0.10 | 0.10 | 0.004 (rises when a drive is unmet) | rest (-0.10) | x > 0.60 |
-| Tiredness | 0.20 | 0.10 | 0.005 (rises every cycle) | sleep | x >= 0.80 |
+| Stress | 0.10 | 0.10 | moves toward 0.8 x mean unmet good need at 0.08 | rest (-0.10), sleep x0.30 | x > 0.60 |
+| Tiredness | 0.20 | 0.10 | 0.005 (rises every cycle) | sleep (to 0.10) | x >= 0.80 |
 
 Error `e = x* - x`. Noise +/-0.01 per cycle. All values stay in 0-1.
 Goods: need = x* - x. Pressures (stress, tiredness): need = x - x*.
 Need > 0 means the drive wants to be satisfied.
 
-Stress falls 0.004 per cycle. It rises 0.02 for each good drive with need >
-0.7, and 0.05 after a failed action. Tiredness rises every cycle.
+Tiredness rises every cycle. A failed solve adds stress 0.05 through
+`goals.FAILURE_EFFECTS`.
 A drive pushes when its need is > 0.5 for 5 cycles in a row. The push adds
 its own goal to the candidate list with a bonus of +0.25.
 Cost: explore, solve, rest and ask each spend 0.02 order. A task switch spends
@@ -1019,7 +1023,7 @@ pulls latest code if the folder exists.
 
 ## 17. Tests
 
-134 tests, 11 files. Run: `python3 -m unittest discover -s being/tests -t .`
+150 tests, 12 files. Run: `python3 -m unittest discover -s being/tests -t .`
 
 | File | Tests | Step |
 |------|-------|------|
@@ -1034,8 +1038,9 @@ pulls latest code if the folder exists.
 | test_step8.py | 7 | Step 8 fly choice slot |
 | test_step9.py | 7 | Step 9 long run + habits switch |
 | test_step9_runner.py | 11 | Step 9 runner + bounded logs |
+| test_phase1.py | 16 | Phase 0 and Phase 1 health fix |
 
-All 134 pass in about 25 seconds.
+All 150 pass in about 29 seconds.
 
 ---
 
@@ -1237,9 +1242,42 @@ passes.
 - For what was tested and what was not: `Digital_Being_Lab_Notebook.md`.
 - For run steps: `README.md` and `Digital_Being_Colab.ipynb`.
 
-This documentation file is the single place that ties all of the above together.
-If a number or rule here differs from the code, the code wins; please update this
-file.
+## 22. Phase 0 and Phase 1 health fix (29 Dec 2026)
+
+This section overrides older numbers above where they differ. Rules and exact
+numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
+`Digital_Being_Lab_Notebook.md`.
+
+- **Protect him (Phase 0):** `being_run/` and `being_home_backups/` are ignored
+  by git and `being_run` is removed from the git index (the working copy stays).
+  The runner snapshots the whole home to `<home>/snapshots/` daily and on
+  demand (`--backup`), keeps the latest 14, and restores the latest or a named
+  snapshot (`--restore`), snapshotting a live home before overwrite. Colab keeps
+  HOME on Drive at `MyDrive/DigitalBeing/being_run`.
+- **Pace (Phase 0):** the runner waits 2.0 s between cycle starts
+  (`limits.json` `pace_seconds`, `--pace`; `0` for fast tests). Direct ticks in
+  tests stay fast. Old per-cycle decay is unchanged for now; per-real-hour decay
+  is a later phase.
+- **Drives recover (P0-1):** stress moves toward `0.8 × mean unmet good need`
+  at rate 0.08; social need floors at 0.35; sleep restores order/energy to at
+  least 0.70 and cuts stress to 0.30×.
+- **One effect table (P0-2):** `goals.EFFECTS` feeds both predictions and
+  `loop.act`; `label` and `reappraise` now really lower stress by 0.02 and spend
+  0.02 order; `ask` no longer promises social +0.25.
+- **Feelings from needs (P0-3):** valence adds `2.0 × need_change − 0.8 ×
+  mean unmet good need`. A starved being can have negative mood and recover.
+- **Learning reaches choices (P0-4):** score adds `0.5 × q[action:task]` (or
+  `q[action]` for non-task actions), and every action is learned.
+- **Measured:** 150/150 tests pass; `python3 checkup.py` exits 0. On 10,000 solo
+  cycles over seeds 1, 2, 3, 7, 99, mean stress 0.11, order 0.45, social 0.35;
+  longest unhealthy stretch 0 cycles. A 5,000-cycle run chooses explore 4606,
+  solve 133, ask 3, label 8, sleep 250 (was 1936/142/28/2249/250). Scrambling
+  learned values changes 96 of 5,000 choices (was 0).
+- **Not yet (Task 5 and later phases):** message meaning still does not change
+  his state (kind and cruel words give identical numbers), the reply is not a
+  separate visible diary field, chat still loses the one call on reflection
+  cycles (75 used, 4 skipped in checkup), and memory/personality/time fixes are
+  later phases.
 
 ---
 

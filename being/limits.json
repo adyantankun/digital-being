@@ -12,5 +12,6 @@
           "timeout_s": 10, "temperature": 0.6, "max_tokens": 120, "calls_per_cycle": 1},
   "drive": {"enabled": true, "folder": "", "every": 10},
   "habits": {"enabled": true},
+  "pace_seconds": 2.0,
   "stop": false
 }

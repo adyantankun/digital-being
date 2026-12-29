@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES_DIR = os.path.dirname(os.path.dirname(HERE))
@@ -24,6 +25,12 @@ ACTIONS = ["explore", "solve", "rest", "ask", "sleep", "label", "reappraise"]
 
 
 class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        # These tests check the runner, not the wall-clock pace; the pace has its own test.
+        p = mock.patch.object(runner, "pace_seconds", return_value=0.0)
+        p.start()
+        self.addCleanup(p.stop)
+
     def make_home(self):
         home = tempfile.mkdtemp(prefix="being_runner_")
         self.addCleanup(shutil.rmtree, home, True)

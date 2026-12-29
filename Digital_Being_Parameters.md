@@ -718,3 +718,41 @@ mechanism by turning it off.
 | 9, 10, 19 Step 8 depth (fly choice slot) | §16 |
 | 15, 19 Step 9 first slice (long run, habits switch) | §17 |
 | 2, 5, 24, 25 Step 9 second slice (always-on runner, Colab notebook, bounded logs) | §18 |
+
+---
+
+## 19. Phase 0 and Phase 1 health fix (deep-analysis brief, 29 Dec 2026)
+
+These numbers override §1 where they differ. They were chosen as rough test
+values to make the disconnected loop healthy, not tuned as measurements.
+
+- **Pace:** runner default 2.0 s between cycle starts (`limits.json`
+  `pace_seconds`; CLI `--pace`; `0` for fast tests). Direct `Being.tick()` calls
+  in tests stay fast. Old decay values remain per cycle for now; per-real-hour
+  decay comes with the later memory/time phase.
+- **Drives (§1 update):** social need decays only to floor 0.35 (need 0.50, so
+  it cannot push forever alone). Stress target = `0.8 × mean positive unmet
+  need of the four good drives`; each tick `stress += 0.08 × (target − stress)`.
+  Sleep sets order/energy to `max(x, 0.70)`, multiplies stress by 0.30 and sets
+  tiredness 0.10. No base stress decay is added on top of the target rule.
+- **One effect table (`goals.EFFECTS`):** explore `{curiosity +0.20,
+  competence +0.02, order −0.02}`; solve success `{competence +0.15, order
+  +0.08}`; solve failure `{competence −0.02, stress +0.05, order −0.02}`;
+  rest `{stress −0.10, order −0.02}`; ask `{order −0.02}`; label `{stress
+  −0.02, order −0.02}`; reappraise `{stress −0.02, order −0.02}`. `loop.act`
+  applies these entries; goal predictions copy the same entries.
+- **Valence from needs:** `valence = clamp(event_valence + 2.0 × need_change −
+  0.8 × mean_unmet_good_need, −1, 1)`, where `need_change = total_need_before
+  − total_need_after` for the action. A neutral event still lowers valence when
+  the good needs are unmet; feeding raises it. Mood update is unchanged.
+- **Learned value in choice:** `score += 0.5 × q(q_key(action, task))`, with key
+  `action:task` for task actions and `action` otherwise. `learn` is called for
+  every allowed action; `actual` is 1.0 for a normal outcome, 0.0 for a failed
+  solve or empty reappraise.
+- **Snapshots and restore:** full home copied to `<home>/snapshots/<label>/`
+  (state, log, limits, inbox, STOP, runner logs, backups, sandbox, drive; not
+  snapshots). `LATEST.txt` names the newest; last 14 kept. Runner start updates
+  `daily-YYYY-MM-DD`; `--backup` makes one now; `--restore [SNAPSHOT]` restores
+  latest or named, first snapshotting a live home as `before-restore-*`.
+- **Private home:** `being_run/` and `being_home_backups/` are ignored by git.
+  Colab keeps HOME on Drive at `MyDrive/DigitalBeing/being_run`.
