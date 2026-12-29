@@ -28,8 +28,8 @@ Then run the cells **one at a time**, from top to bottom. Do **not** use **Runti
 5. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
 The start cell mounts Google Drive and keeps his home at
-`MyDrive/DigitalBeing/being_run`. It restores the latest snapshot only when
-`self.json` is missing or damaged; a healthy newer `self.json` is never
+`MyDrive/DigitalBeing/being_run`. It restores the newest readable state only
+when `self.json` is missing or damaged; a newer healthy `self.json` is never
 overwritten. The repo no longer contains his private state (`being_run/` is
 ignored by git). If an older notebook copy has state in
 `digital-being/being_run/`, the setup cell copies it to Drive before it pulls
@@ -61,7 +61,7 @@ python3 -m being.runner --status       # show where the being is now
 python3 -m being.runner --stop         # turn the stop flag on
 python3 -m being.runner --clear-stop   # turn the stop flag off again
 python3 -m being.runner --backup       # copy the whole home to snapshots/
-python3 -m being.runner --restore      # restore the latest snapshot if self.json is missing or damaged
+python3 -m being.runner --restore      # restore newest readable state if self.json is missing or damaged
 python3 -m being.runner --restore --force  # roll back a healthy state on purpose
 ```
 
@@ -71,9 +71,10 @@ cycles; default 2, `0` for fast tests), `--home DIR` (where the state lives,
 default `being_run`).
 
 `being_run/` is ignored by git so his state and conversations stay private.
-The runner keeps the last 10 per-cycle states in `backups/` and updates a daily
-full-home snapshot in `snapshots/`. For another machine, copy the home folder
-or the `snapshots/` folder there and run `--restore` (it only fills a missing or
+The runner keeps the last 10 per-cycle states in `backups/` (sorted by cycle
+number) and updates a daily full-home snapshot in `snapshots/` at start, at
+each checkpoint during a run, and at the end. For another machine, copy the
+home folder or the `snapshots/` folder there and run `--restore` (it only fills a missing or
 damaged state; add `--force` for a deliberate rollback).
 
 ## Run the tests

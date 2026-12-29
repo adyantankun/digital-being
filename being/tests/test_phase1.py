@@ -4,6 +4,7 @@ Run from the repo root:
     python3 -m unittest being.tests.test_phase1 -v
 """
 import collections
+import json
 import os
 import random
 import shutil
@@ -43,6 +44,64 @@ class Phase0Test(unittest.TestCase):
         # the damaged copy is kept as a before-restore snapshot, not lost
         self.assertTrue(any("before-restore" in os.path.basename(p)
                             for p in b.store.list_snapshots()))
+
+    def test_lost_self_json_loses_at_most_one_cycle(self):
+        b, home = self.make(seed=1)
+        for _ in range(5):
+            b.tick()
+        snap = runner.backup_home(home)              # old full-home snapshot
+        with open(os.path.join(snap, "self.json"), "r", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["cycle"], 5)
+        for _ in range(595):
+            b.tick()
+        self.assertEqual(b.state["cycle"], 600)
+        state_path = os.path.join(home, "self.json")
+        backups_before = set(os.listdir(os.path.join(home, "backups")))
+        for bad in (None, "{\"cycle\": 1", "not json"):
+            if bad is None:
+                os.remove(state_path)
+            else:
+                with open(state_path, "w", encoding="utf-8") as f:
+                    f.write(bad)
+            b2 = Being(home)
+            self.assertGreaterEqual(b2.state["cycle"], 599)
+            self.assertLessEqual(b2.state["cycle"], 600)
+            self.assertEqual(len(b2.store.log_lines()), 600)
+            self.assertEqual(set(os.listdir(os.path.join(home, "backups"))), backups_before)
+            self.assertGreater(b2.state["cycle"], 5)  # not the old snapshot
+
+    def test_backup_trim_sorts_by_cycle_number(self):
+        b, home = self.make()
+        backup_dir = os.path.join(home, "backups")
+        for cycle in range(999995, 1000007):
+            path = os.path.join(backup_dir, "self.%06d.json" % cycle)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"cycle": cycle, "drives": {}}, f)
+        b.store._trim_backups()
+        names = set(os.listdir(backup_dir))
+        self.assertEqual(len(names), 10)
+        self.assertIn("self.1000006.json", names)
+        self.assertIn("self.1000005.json", names)
+        self.assertNotIn("self.999995.json", names)
+        self.assertNotIn("self.999996.json", names)
+
+    def test_runner_takes_snapshots_during_a_long_run(self):
+        home = tempfile.mkdtemp(prefix="being_snap_")
+        self.addCleanup(shutil.rmtree, home, True)
+        seen = []
+
+        def progress(entry):
+            if "stop_reason" not in entry and entry["cycle"] == 20:
+                snap = Being(home).store.latest_snapshot()
+                with open(os.path.join(snap, "self.json"), "r", encoding="utf-8") as f:
+                    seen.append(json.load(f)["cycle"])
+
+        s = runner.run(home, cycles=60, seed=1, pace=0, checkpoint_every=20, progress=progress)
+        self.assertEqual(seen, [20])
+        self.assertEqual(s["cycle"], 60)
+        snap = Being(home).store.latest_snapshot()
+        with open(os.path.join(snap, "self.json"), "r", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["cycle"], 60)
 
     def test_restore_never_overwrites_a_newer_healthy_state(self):
         b, home = self.make()
@@ -220,11 +279,13 @@ class Phase1EffectsTest(unittest.TestCase):
         for action, task in cases:
             b, _ = self.make()
             before = {k: b.state["drives"][k]["x"] for k in drives.DRIVES}
+            before_drives = {k: dict(v) for k, v in b.state["drives"].items()}
             b.act(action, task)
             expected = goals.EFFECTS[action]
             for k in drives.DRIVES:
                 actual = round(b.state["drives"][k]["x"] - before[k], 6)
-                self.assertAlmostEqual(actual, round(expected.get(k, 0.0), 6), places=6,
+                want = drives.scaled_delta(before_drives, k, expected.get(k, 0.0))
+                self.assertAlmostEqual(actual, round(want, 6), places=6,
                                        msg="%s changed %s" % (action, k))
 
     def test_label_really_lowers_stress_and_appraiser(self):

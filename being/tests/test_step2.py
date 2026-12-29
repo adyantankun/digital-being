@@ -17,7 +17,7 @@ FILES_DIR = os.path.dirname(os.path.dirname(HERE))
 if FILES_DIR not in sys.path:
     sys.path.insert(0, FILES_DIR)
 
-from being import goals, mind  # noqa: E402
+from being import drives, goals, mind  # noqa: E402
 from being.loop import Being, new_state  # noqa: E402
 
 
@@ -60,9 +60,10 @@ class Step2Test(unittest.TestCase):
         b, _ = self.make()
         b.act("explore", "task_A")
         order0 = b.state["drives"]["order"]["x"]
+        expected = drives.scaled_delta(b.state["drives"], "order", 0.08)
         r = b.act("solve", "task_A")
         self.assertFalse(r["switch"])
-        self.assertAlmostEqual(b.state["drives"]["order"]["x"] - order0, 0.10 - 0.02, places=9)
+        self.assertAlmostEqual(b.state["drives"]["order"]["x"] - order0, expected, places=9)
         order1 = b.state["drives"]["order"]["x"]
         r = b.act("explore", "task_B")
         self.assertTrue(r["switch"])

@@ -80,10 +80,12 @@ class Step1Test(unittest.TestCase):
         r = b.act("explore", "task_A")
         self.assertEqual(r["outcome"], "seen")
         order0 = b.state["drives"]["order"]["x"]
+        expected = drives.scaled_delta(b.state["drives"], "order", 0.08)
         r = b.act("solve", "task_A")
         self.assertEqual(r["outcome"], "success")
         order1 = b.state["drives"]["order"]["x"]
-        self.assertAlmostEqual(order1 - order0, 0.08, places=9)
+        self.assertAlmostEqual(order1 - order0, expected, places=9)
+        self.assertLess(order1 - order0, 0.08)
         self.assertTrue(os.path.exists(os.path.join(b.store.sandbox, "answers", "task_A.txt")))
 
     def test_switch_cost(self):
@@ -208,6 +210,16 @@ class Step1Test(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(b.store.sandbox, "tasks", "task_A.json")))
 
     # --- 24. backups: last 10 ---
+    def test_gain_shrinks_as_a_need_nears_full(self):
+        st = new_state()
+        low = drives.scaled_delta(st["drives"], "competence", 0.15)
+        st["drives"]["competence"]["x"] = 0.80
+        high = drives.scaled_delta(st["drives"], "competence", 0.15)
+        self.assertGreater(low, high)
+        self.assertGreater(high, 0.0)
+        st["drives"]["competence"]["x"] = st["drives"]["competence"]["set"]
+        self.assertEqual(drives.scaled_delta(st["drives"], "competence", 0.15), 0.0)
+
     def test_backups_keep_last_10(self):
         b, home = self.make()
         for _ in range(12):

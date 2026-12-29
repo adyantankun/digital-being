@@ -118,7 +118,7 @@ def restore_home(home=None, snapshot=None, force=False):
 
 
 def daily_backup(home=None):
-    """Keep one snapshot for today (updated on each start)."""
+    """Keep one snapshot for today (updated on start and during a long run)."""
     home = os.path.abspath(home or DEFAULT_HOME)
     return Store(home).snapshot(label="daily-" + time.strftime("%Y-%m-%d"))
 
@@ -219,8 +219,11 @@ def run(home=None, cycles=None, hours=None, seed=DEFAULT_SEED,
             }
             _append(cp_path, cp)
             checkpoints += 1
+            daily_backup(home)
             if progress is not None:
                 progress(cp)
+    if done > 0:
+        daily_backup(home)
     elapsed = time.time() - started
     state_path = b.store.state_path
     summary = {

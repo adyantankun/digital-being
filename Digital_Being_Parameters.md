@@ -733,10 +733,13 @@ values to make the disconnected loop healthy, not tuned as measurements.
 - **Drives (§1 update):** social need decays only to floor 0.35 (need 0.50, so
   it cannot push forever alone). Stress target = `0.8 × mean positive unmet
   need of the four good drives`; each tick `stress += 0.08 × (target − stress)`.
-  Sleep sets order/energy to `max(x, 1.0)`, multiplies stress by 0.30 and sets
+  Sleep sets order/energy to `max(x, 0.70)`, multiplies stress by 0.30 and sets
   tiredness 0.10. Sleep happens only when tiredness reaches 0.80; the old
   20-cycle idle timer and sleep-pressure trigger no longer put him to sleep.
-  No base stress decay is added on top of the target rule.
+  Positive gains on a good drive shrink near its set point:
+  `gain = delta × clamp((set − x) / set, 0, 1)`; costs and pressure drives keep
+  the table value. This keeps him from sitting near full. No base stress decay
+  is added on top of the target rule.
 - **One effect table (`goals.EFFECTS`):** explore `{curiosity +0.20,
   competence +0.02, order −0.02}`; solve success `{competence +0.15, order
   +0.08}`; solve failure `{competence −0.02, stress +0.05, order −0.02}`;
@@ -763,11 +766,18 @@ values to make the disconnected loop healthy, not tuned as measurements.
   the habit back for free. Pushed needs still cost 0.10 willpower.
 - **Snapshots and restore:** full home copied to `<home>/snapshots/<label>/`
   (state, log, limits, inbox, STOP, runner logs, backups, sandbox, drive; not
-  snapshots). `LATEST.txt` names the newest; last 14 kept. Runner start updates
-  `daily-YYYY-MM-DD`; `--backup` makes one now. Restore runs at start only when
+  snapshots). `LATEST.txt` names the newest; last 14 kept. The daily snapshot
+  `daily-YYYY-MM-DD` is updated at runner start, at each checkpoint during a
+  run, and at the end; `--backup` makes one now. Backups keep the last 10
+  per-cycle states and are trimmed by cycle number, not name, so cycles above
+  999,999 do not delete the newest first. Restore runs at start only when
   `self.json` is missing or damaged (`restore_if_needed`); a healthy state is
-  never overwritten. `--restore [SNAPSHOT]` needs `--force` to overwrite a
-  healthy state, first snapshotting the old home as `before-restore-*` (that
-  copy never becomes `LATEST.txt`).
+  never overwritten. It picks the newest readable state: if the newest backup
+  is newer than the latest snapshot, only `self.json` is copied back, so the
+  diary and backups are kept; otherwise the latest snapshot is restored.
+  Missing, truncated, and garbage state files all lose at most one cycle.
+  `--restore [SNAPSHOT]` needs `--force` to overwrite a healthy state, first
+  snapshotting the old home as `before-restore-*` (that copy never becomes
+  `LATEST.txt`).
 - **Private home:** `being_run/` and `being_home_backups/` are ignored by git.
   Colab keeps HOME on Drive at `MyDrive/DigitalBeing/being_run`.

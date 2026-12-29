@@ -29,7 +29,7 @@ SOCIAL_FLOOR = 0.35
 STRESS_TARGET_GAIN = 0.8
 STRESS_RATE = 0.08
 # Sleep gives back order/energy and cuts stress to this fraction.
-SLEEP_ORDER = 1.0
+SLEEP_ORDER = 0.70
 SLEEP_STRESS_FACTOR = 0.30
 
 
@@ -53,10 +53,19 @@ def change(d, name, delta):
     d[name]["x"] = clamp(d[name]["x"] + delta)
 
 
+def scaled_delta(d, name, delta):
+    """Shrink a positive good-drive gain as the drive nears its set point."""
+    if delta <= 0 or d[name]["kind"] != "good":
+        return delta
+    set_point = max(float(d[name]["set"]), 1e-9)
+    room = max(0.0, (set_point - d[name]["x"]) / set_point)
+    return delta * room
+
+
 def apply_effects(d, effects):
     """Apply one action's drive changes. The effect table lives in goals.py."""
     for name, delta in effects.items():
-        change(d, name, delta)
+        change(d, name, scaled_delta(d, name, delta))
 
 
 def total_need(d):

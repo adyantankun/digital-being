@@ -127,7 +127,8 @@ class Step11Test(unittest.TestCase):
         self.assertEqual(st["traits"]["creativity"], c0)
         self.assertEqual(st["self_mod_log"][-1]["status"], "blocked")
         self.assertFalse(st["unlocks"]["social_warmth"])
-        self.assertEqual(st["unlock_log"][-1]["status"], "blocked")
+        blocked = [x for x in st["unlock_log"] if x["name"] == "social_warmth"]
+        self.assertEqual(blocked[-1]["status"], "blocked")
 
     # --- channels: oxytocin-like and cortisol-like have small visible jobs ---
     def test_positive_social_exchange_raises_oxytocin_and_social_weight(self):

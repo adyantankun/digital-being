@@ -322,7 +322,7 @@ its own goal to the candidate list with a bonus of +0.25.
 Cost: explore, solve, rest and ask each spend 0.02 order. A task switch spends
 0.05 order. So a solved task gives +0.10 - 0.02 = +0.08 order.
 
-Sleep triggers: tiredness >= 0.80, or sleep_pressure >= 1.0, or idle >= 20
+Sleep trigger: tiredness >= 0.80 only (Phase 1 removed the idle and pressure triggers)
 cycles. Sleep pressure rises 0.02*(0.5 + stress) + 0.02 on a surprise event.
 
 ### 8.8 Simulated world (element 12)
@@ -1250,19 +1250,26 @@ numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
 
 - **Protect him (Phase 0):** `being_run/` and `being_home_backups/` are ignored
   by git and `being_run` is removed from the git index (the working copy stays).
-  The runner snapshots the whole home to `<home>/snapshots/` daily and on
-  demand (`--backup`), keeps the latest 14, and restores only when `self.json`
-  is missing or damaged (`restore_if_needed`). A healthy newer self.json is never
-  rolled back; `--restore [SNAPSHOT]` needs `--force` to overwrite it. A
-  before-restore copy is kept but is not marked latest. Colab keeps HOME on
-  Drive at `MyDrive/DigitalBeing/being_run`.
+  The runner snapshots the whole home to `<home>/snapshots/` daily (updated at
+  start, at each checkpoint during a run, and at the end) and on demand
+  (`--backup`), keeps the latest 14, and restores only when `self.json` is
+  missing or damaged (`restore_if_needed`). It picks the newest readable copy:
+  a newer per-cycle backup replaces only `self.json` and keeps the diary and
+  backups; otherwise the latest snapshot is restored. A healthy newer
+  self.json is never rolled back; `--restore [SNAPSHOT]` needs `--force` to
+  overwrite it. Backups keep the last 10 and are sorted by cycle number, so
+  cycles above 999,999 do not delete the newest first. A before-restore copy is
+  kept but is not marked latest. Colab keeps HOME on Drive at
+  `MyDrive/DigitalBeing/being_run`.
 - **Pace (Phase 0):** the runner waits 2.0 s between cycle starts
   (`limits.json` `pace_seconds`, `--pace`; `0` for fast tests). Direct ticks in
   tests stay fast. Old per-cycle decay is unchanged for now; per-real-hour decay
   is a later phase.
 - **Drives recover (P0-1):** stress moves toward `0.8 × mean unmet good need`
-  at rate 0.08; social need floors at 0.35; sleep restores order/energy to 1.0
+  at rate 0.08; social need floors at 0.35; sleep restores order/energy to 0.70
   and cuts stress to 0.30×. Sleep is decided by tiredness reaching 0.80 alone.
+  Positive gains on a good drive shrink as the drive nears its set point:
+  `gain = delta × clamp((set − x)/set, 0, 1)`.
 - **One effect table (P0-2):** `goals.EFFECTS` feeds both predictions and
   `loop.act`; `label` and `reappraise` now really lower stress by 0.02 and spend
   0.02 order; `ask` no longer promises social +0.25.
@@ -1278,13 +1285,17 @@ numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
   all 5 seeds pick A most in phase 1 and B most in phase 2. Habits grow only
   when an action relieves at least 0.05 need; a better learned goal can hold a
   habit back for free.
-- **Measured:** 154/154 tests pass. `python3 checkup.py` exits 0. On 10,000 solo
-  cycles over seeds 1, 2, 3, 7, 99, mean stress 0.03, order 0.93, social 0.35;
-  social sits at its 0.35 floor in 91.8% of cycles; valence is below zero in
-  0.3% of cycles; longest unhealthy stretch is 21 cycles of low order at
-  startup (the "under 20" line prints False). A 5,000-cycle run chooses explore
-  880, solve 2641, ask 4, label 1439, reappraise 2, sleep 34. Scrambling learned
-  values changes 186 of 5,000 choices.
+- **Measured:** 158/158 tests pass. `python3 checkup.py` exits 0. On 10,000 solo
+  cycles over seeds 1, 2, 3, 7, 99, mean drives: curiosity 0.69, competence
+  0.79, order 0.39, tiredness 0.45, stress 0.20, social 0.35. Social sits at
+  its 0.35 floor in 92.0% of cycles; valence is below zero in 18.2% of cycles;
+  longest unhealthy stretch is 21 cycles of low order at startup (the "under
+  20" line prints False). A 5,000-cycle run action shares: solve 61.4%,
+  explore 19.6%, label 16.7%, reappraise 1.6%, sleep 0.7%, ask 0.0%, rest 0.0%.
+  Scrambling learned values changes 781 of 5,000 choices. With the pay bonus
+  turned off (`task_pay_reward` returns 0), the controlled payoff switch still
+  picks task B in phase 2 on 2 of 5 seeds (seeds 2 and 7); seeds 1, 3, and 99
+  keep task A.
 - **Not yet (Task 5 and later phases):** message meaning still does not change
   his state (kind and cruel words give identical numbers), the reply is not a
   separate visible diary field, chat still loses the one call on reflection

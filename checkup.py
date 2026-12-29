@@ -66,7 +66,10 @@ print("social at floor: %.1f%%"
 print("cycles with negative valence: %d (%.1f%%)"
       % (sum(e["emotion"]["valence"] < 0 for e in log),
          100.0 * sum(e["emotion"]["valence"] < 0 for e in log) / len(log)))
-print("actions:", dict(collections.Counter(e["action"] for e in log)))
+counts = collections.Counter(e["action"] for e in log)
+print("actions:", dict(counts))
+print("action shares:", {k: round(100.0 * counts[k] / len(log), 1)
+                         for k in sorted(counts)})
 
 # 2. does learned value change behaviour?
 c, log2 = new()
@@ -131,12 +134,15 @@ print("chat reply calls:", dict(got))
 print("health (%d cycles, seeds %s):" % (HEALTH_CYCLES, ", ".join(str(s) for s in SEEDS)))
 all_worst = {k: 0 for k in GOOD + PRESSURE}
 total_cycles = total_floor = total_neg = 0
+total_means = {k: 0.0 for k in drives.DRIVES}
 for seed in SEEDS:
     b, log = new(seed=seed)
     for _ in range(HEALTH_CYCLES):
         b.tick()
     means = {k: sum(e["drives"][k] for e in log[2000:]) / float(HEALTH_CYCLES - 2000)
              for k in drives.DRIVES}
+    for k in total_means:
+        total_means[k] += means[k] / float(len(SEEDS))
     worst = {}
     for k in means:
         run_len = best = 0
@@ -150,11 +156,14 @@ for seed in SEEDS:
     total_cycles += len(log)
     total_floor += floor
     total_neg += neg
-    print("  seed %-2d stress %.2f order %.2f social %.2f; social at floor %.1f%%; "
+    print("  seed %-2d curiosity %.2f competence %.2f order %.2f tiredness %.2f "
+          "stress %.2f social %.2f; social at floor %.1f%%; "
           "valence below zero %d (%.1f%%)"
-          % (seed, means["stress"], means["order"], means["social"],
+          % (seed, means["curiosity"], means["competence"], means["order"],
+             means["tiredness"], means["stress"], means["social"],
              100.0 * floor / len(log), neg, 100.0 * neg / len(log)))
 print("health totals: social at floor %.1f%%, valence below zero %.1f%%"
       % (100.0 * total_floor / total_cycles, 100.0 * total_neg / total_cycles))
+print("health mean drives:", {k: round(v, 2) for k, v in total_means.items()})
 print("longest unhealthy stretch (cycles):", all_worst)
 print("all stretches under 20 cycles:", all(v < 20 for v in all_worst.values()))

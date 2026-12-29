@@ -65,7 +65,15 @@ class Store:
         os.replace(tmp, self.state_path)
 
     def _trim_backups(self):
-        names = sorted(os.listdir(self.backup_dir))
+        names = os.listdir(self.backup_dir)
+        def cycle_of_name(name):
+            if name.startswith("self.") and name.endswith(".json"):
+                try:
+                    return int(name[len("self."):-len(".json")])
+                except ValueError:
+                    pass
+            return -1
+        names.sort(key=lambda n: (cycle_of_name(n), n))
         for n in names[:-BACKUP_KEEP]:
             os.remove(os.path.join(self.backup_dir, n))
 
@@ -157,16 +165,41 @@ class Store:
         return isinstance(data, dict) and "cycle" in data and "drives" in data
 
     def restore_if_needed(self):
-        """Restore the latest snapshot only when self.json is missing or damaged.
+        """Restore the newest readable state when self.json is missing or damaged.
 
-        A healthy live state is never overwritten. Returns the snapshot path
-        used, or None when no restore happened.
+        A healthy live state is never overwritten. If the newest readable
+        per-cycle backup is newer than the latest snapshot, copy only that
+        state back and keep the newer diary and backups. Otherwise restore the
+        latest snapshot. Returns the backup or snapshot path used, or None.
         """
         if self.state_healthy():
             return None
-        if not self.latest_snapshot():
-            return None
-        return self.restore()
+
+        def cycle_of(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if not isinstance(data, dict) or "drives" not in data:
+                    return -1
+                return int(data.get("cycle", -1))
+            except (OSError, ValueError, TypeError, KeyError):
+                return -1
+
+        backups = [os.path.join(self.backup_dir, n)
+                   for n in os.listdir(self.backup_dir)]
+        backups = [p for p in backups if os.path.isfile(p)]
+        best = max(backups, key=cycle_of, default=None)
+        snap = self.latest_snapshot()
+        snap_cycle = cycle_of(os.path.join(snap, "self.json")) if snap else -1
+        if best and cycle_of(best) > snap_cycle:
+            # newer than any snapshot: replace only self.json, keep the diary
+            if os.path.exists(self.state_path):
+                os.replace(self.state_path, self.state_path + ".damaged")
+            tmp = self.state_path + ".restore.tmp"
+            shutil.copyfile(best, tmp)
+            os.replace(tmp, self.state_path)
+            return best
+        return self.restore() if snap and snap_cycle >= 0 else None
 
     def restore(self, snapshot=None, force=False):
         """Restore a snapshot into this home. Default: the latest one.
