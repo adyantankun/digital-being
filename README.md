@@ -24,7 +24,8 @@ Then run the cells **one at a time**, from top to bottom. Do **not** use **Runti
 1. The first cell gets the project files from GitHub.
 2. The second cell starts the being in the background for 12 hours (`HOURS` in that cell).
 3. The third cell shows where the being is now. Run it again at any time.
-4. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
+4. The next two cells let you talk to the being while it runs: set `MESSAGE` and run the send cell, then run the read cell to see its reply in the diary.
+5. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
 The being saves its state every cycle in `being_run/`. When you start it again,
 it goes on from the saved state. The project comes from GitHub with a saved
