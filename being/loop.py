@@ -97,8 +97,28 @@ class Being:
         st["idle"] = 0
         self.store.save(st)
 
+    def _read_inbox_file(self):
+        """Read messages left in inbox.txt (e.g. from another process) into the inbox."""
+        st = self.state
+        path = self.store.inbox_path
+        lines = []
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+        except (OSError, FileNotFoundError):
+            return
+        # clear the file so each message is read once
+        try:
+            with open(path, "w", encoding="utf-8"):
+                pass
+        except OSError:
+            pass
+        for line in lines:
+            st["inbox"].append({"text": line, "aim": line, "confidence": 0.5})
+
     def _senses(self):
         st = self.state
+        self._read_inbox_file()
         items, st["inbox"] = st["inbox"][:FOCUS_ITEMS], []
         ids = self.world.task_ids()
         asked = st["work"].get("ask_task")

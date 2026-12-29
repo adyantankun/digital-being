@@ -290,6 +290,44 @@ def is_running(home=None):
     return bool(t is not None and t.is_alive())
 
 
+# ---------- Talking to a running being ----------
+def send_message(home=None, text=""):
+    """Leave a message for the running being.
+
+    The message is written to inbox.txt in the home folder. The being reads it
+    at the start of its next cycle. Send one message at a time and wait a few
+    seconds for the reply. Returns the inbox file path.
+    """
+    home = os.path.abspath(home or DEFAULT_HOME)
+    os.makedirs(home, exist_ok=True)
+    path = os.path.join(home, "inbox.txt")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(str(text).strip() + "\n")
+    return path
+
+
+def recent_log(home=None, n=8):
+    """Return the last n diary lines as (cycle, text) pairs."""
+    home = os.path.abspath(home or DEFAULT_HOME)
+    path = os.path.join(home, "consciousness.log")
+    if not os.path.exists(path):
+        return []
+    entries = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except ValueError:
+                continue
+    out = []
+    for e in entries[-max(1, int(n)):]:
+        out.append((e.get("cycle"), e.get("text")))
+    return out
+
+
 # ---------- Command line ----------
 def main(argv=None):
     p = argparse.ArgumentParser(
@@ -305,12 +343,23 @@ def main(argv=None):
     p.add_argument("--stop", action="store_true", help="turn the stop flag on and exit")
     p.add_argument("--clear-stop", action="store_true", help="turn the stop flag off and exit")
     p.add_argument("--quiet", action="store_true", help="no progress lines")
+    p.add_argument("--send", metavar="TEXT", default=None,
+                   help="leave a message for the running being and exit")
+    p.add_argument("--replies", nargs="?", const=8, type=int, default=None,
+                   help="print the last N diary lines (default 8) and exit")
     a = p.parse_args(argv)
     if a.stop:
         print("Stop flag on: " + request_stop(a.home))
         return 0
     if a.clear_stop:
         print("Stop flag cleared." if clear_stop(a.home) else "No stop flag was on.")
+        return 0
+    if a.send is not None:
+        print("Message left in: " + send_message(a.home, a.send))
+        return 0
+    if a.replies is not None:
+        for cycle, text in recent_log(a.home, a.replies):
+            print("[%d] %s" % (cycle, text))
         return 0
     if a.status:
         print(format_status(status(a.home)))

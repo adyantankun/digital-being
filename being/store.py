@@ -20,6 +20,7 @@ class Store:
         self.sandbox = os.path.join(self.home, "sandbox")
         self.limits_path = os.path.join(self.home, "limits.json")
         self.stop_path = os.path.join(self.home, "STOP")
+        self.inbox_path = os.path.join(self.home, "inbox.txt")
         for p in (self.home, self.backup_dir, self.sandbox,
                   os.path.join(self.sandbox, "tasks"),
                   os.path.join(self.sandbox, "answers")):
