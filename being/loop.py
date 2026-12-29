@@ -221,7 +221,6 @@ class Being:
             return {"outcome": out, "reason": "not in allowed actions"}
 
         need_before = drives.total_need(st["drives"])
-        pay_bonus = 0.0
         switch = False
         if task is not None and st["work"]["task"] is not None and task != st["work"]["task"]:
             drives.change(st["drives"], "order", -SWITCH_COST)
@@ -266,7 +265,6 @@ class Being:
                 outcome = "success"
                 pay = self.world.pay(tid)
                 drives.apply_effects(st["drives"], goals.effects_for("solve", scale=pay))
-                pay_bonus = goals.task_pay_reward(pay)
                 stats["success"] += 1
                 st["counters"]["solve_success"] += 1
                 ev.update({"kind": "creativity", "newness": 0.2, "goal_fit": 0.8,
@@ -322,7 +320,7 @@ class Being:
                                  need_change=need_before - need_after)
         r_raw = need_before - need_after
         key = goals.q_key(action, task)
-        self.learn(key, actual, r_raw + pay_bonus)
+        self.learn(key, actual, r_raw)
         if action in mind.HABIT_ACTIONS and outcome in ("seen", "success", "rested", "failure"):
             # A habit grows only when the action still relieves a need.
             mind.learn_habit(st, action, task,

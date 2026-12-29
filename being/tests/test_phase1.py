@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from being import appraisal, drives, goals, runner  # noqa: E402
+from being import appraisal, drives, goals, memory, runner  # noqa: E402
 from being.loop import Being, new_state  # noqa: E402
 
 
@@ -288,6 +288,40 @@ class Phase1EffectsTest(unittest.TestCase):
                 self.assertAlmostEqual(actual, round(want, 6), places=6,
                                        msg="%s changed %s" % (action, k))
 
+    def test_prediction_and_action_match_when_need_is_near_full(self):
+        """A goal predicts the same shrunk change the action gives."""
+        cases = (("explore", "task_A"), ("solve", "task_A"), ("rest", None),
+                 ("ask", None), ("label", None), ("reappraise", None))
+        for action, task in cases:
+            b, _ = self.make()
+            st = b.state
+            st["drives"]["competence"]["x"] = 0.45
+            st["drives"]["curiosity"]["x"] = 0.70
+            if action == "reappraise":
+                st["affect"]["valence"] = -0.5
+                memory.add_episode(st, "bad event", ["x"], affect=-0.5)
+            cands = goals.generate(st, b.world, rng=random.Random(1))
+            cand = [c for c in cands if c["action"] == action][0]
+            before = {k: dict(v) for k, v in st["drives"].items()}
+            predicted = {k: drives.scaled_delta(before, k, v)
+                         for k, v in cand["effects"].items()}
+            b.act(action, task)
+            for k, dx in predicted.items():
+                actual = st["drives"][k]["x"] - before[k]["x"]
+                self.assertAlmostEqual(actual, dx, places=6,
+                                       msg="%s predicted %s" % (action, k))
+
+    def test_predicted_reward_uses_shrunk_gain(self):
+        st = new_state()
+        st["drives"]["competence"]["x"] = 0.45
+        n = drives.need(st["drives"], "competence")
+        shrunk = drives.scaled_delta(st["drives"], "competence", 0.15)
+        self.assertLess(shrunk, 0.15)
+        self.assertGreater(shrunk, 0.0)
+        want = goals.clamp(n * min(shrunk, n) * goals.PREDICTED_SCALE)
+        self.assertAlmostEqual(goals.predicted_reward(st, {"competence": 0.15}),
+                               want, places=9)
+
     def test_label_really_lowers_stress_and_appraiser(self):
         b, _ = self.make()
         b.state["drives"]["stress"]["x"] = 0.60
@@ -354,49 +388,36 @@ class Phase1LearningTest(unittest.TestCase):
             key = goals.q_key(action, task)
             self.assertIn(key, b.state["q"], action)
 
-    def test_task_pay_moves_choices_on_five_seeds(self):
-        """A controlled choice between tasks: double pay for A, then for B."""
+    def test_task_pay_moves_live_choices_on_five_seeds(self):
+        """In his real loop, task A pays double for 5,000 cycles, then task B."""
         seeds = (1, 2, 3, 7, 99)
-
-        def ready(st):
-            for d in st["drives"].values():
-                d["x"] = d["set"]
-            st["drives"]["competence"]["x"] = 0.45
-            st["drives"]["stress"]["x"] = 0.10
-            st["drives"]["tiredness"]["x"] = 0.10
-            for k in ("valence", "arousal", "mood"):
-                st["affect"][k] = 0.0
-            for k in st["streaks"]:
-                st["streaks"][k] = 0
-            st["willpower"] = 1.0
-
         for seed in seeds:
             home = tempfile.mkdtemp(prefix="being_pay_")
             self.addCleanup(shutil.rmtree, home, True)
             b = Being(home, seed=seed)
             b.store.save = lambda s: None
             b.store.append_log = lambda e: None
-            b.state["seen"] = {t: 1 for t in b.world.task_ids()}
             high = {"task": "task_A"}
             b.world.pay = lambda tid, h=high: 2.0 if tid == h["task"] else 1.0
+            solves = collections.Counter()
+            act = b.act
 
-            def choose(n):
-                counts = collections.Counter()
-                for _ in range(n):
-                    ready(b.state)
-                    chosen, _, _ = goals.select(
-                        b.state, goals.generate(b.state, b.world, rng=b.rng))
-                    counts[chosen.get("task") or chosen["action"]] += 1
-                    b.act(chosen["action"], chosen.get("task"), goal_id=chosen["id"])
-                return counts
+            def counting_act(action, task=None, goal_id=None, about=None):
+                if action == "solve" and task:
+                    solves[task] += 1
+                return act(action, task, goal_id=goal_id, about=about)
 
-            first = choose(400)
+            b.act = counting_act
+            for _ in range(5000):
+                b.tick()
+            first = (solves["task_A"], solves["task_B"])
+            self.assertGreater(first[0], 3 * first[1], seed)
+            solves.clear()
             high["task"] = "task_B"
-            second = choose(400)
-            self.assertEqual(max(first, key=first.get), "task_A", seed)
-            self.assertEqual(max(second, key=second.get), "task_B", seed)
-            self.assertGreater(first["task_A"], first["task_B"], seed)
-            self.assertGreater(second["task_B"], second["task_A"], seed)
+            for _ in range(5000):
+                b.tick()
+            second = (solves["task_A"], solves["task_B"])
+            self.assertGreater(second[1], second[0], seed)
 
     def test_scrambling_learned_values_changes_choices(self):
         def new_logged():

@@ -7,7 +7,7 @@ Step 5: ask only when unsure and no habit or rule covers the task
 (Parameters.md section 13).
 """
 from . import memory, mind, social
-from .drives import clamp, need, push
+from .drives import clamp, need, push, scaled_delta
 
 TRAITS_BY_ACTION = {"explore": "curiosity", "solve": "creativity",
                     "rest": "caution", "ask": "sociability"}
@@ -34,7 +34,6 @@ LEARNED_WEIGHT = 1.5     # goal score += 1.5 * learned value q[action:task]
 TASK_CURIOSITY = 0.5     # solve target also sees task curiosity
 TASK_OPTIMISM = 0.25     # untried tasks keep some pull, so a moved payoff is found
 TASK_EXPLORE = 0.35      # share of solve choices that try another seen task
-TASK_PAY_GAIN = 0.80     # pay above 1.0 adds this much to the solve's learned reward
 EFFECTS = {
     "explore": {"curiosity": 0.20, "competence": 0.02, "order": -0.02},
     "solve": {"competence": 0.15, "order": 0.08},      # +0.10 - 0.02 cost
@@ -50,11 +49,6 @@ FAILURE_EFFECTS = {"solve": {"competence": -0.02, "stress": 0.05, "order": -0.02
 def q_key(action, task=None):
     """Learned-value key for any action. Task actions keep the old key form."""
     return "%s:%s" % (action, task) if task else action
-
-
-def task_pay_reward(pay):
-    """Extra learned reward for a task that pays more than the base 1.0."""
-    return TASK_PAY_GAIN * (float(pay) - 1.0)
 
 
 def effects_for(action, scale=1.0):
@@ -106,10 +100,15 @@ def regulate_candidate(state):
 
 
 def predicted_reward(state, effects):
-    """Weighted drive-error reduction for a candidate goal (0..1)."""
+    """Weighted drive-error reduction for a candidate goal (0..1).
+
+    Each predicted change passes through scaled_delta, the same shrink the
+    action applies, so a goal never promises more than the action gives.
+    """
     total = 0.0
     for d, dx in effects.items():
         nd = state["drives"][d]
+        dx = scaled_delta(state["drives"], d, dx)
         n = max(0.0, need(state["drives"], d))
         red = dx if nd["kind"] == "good" else -dx
         if red > 0:

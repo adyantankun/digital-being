@@ -745,7 +745,9 @@ values to make the disconnected loop healthy, not tuned as measurements.
   +0.08}`; solve failure `{competence −0.02, stress +0.05, order −0.02}`;
   rest `{stress −0.10, order −0.02}`; ask `{order −0.02}`; label `{stress
   −0.02, order −0.02}`; reappraise `{stress −0.02, order −0.02}`. `loop.act`
-  applies these entries; goal predictions copy the same entries.
+  applies these entries; goal predictions copy the same entries and pass each
+  predicted change through the same `scaled_delta` shrink, so a goal never
+  promises more than the action gives.
 - **Valence from needs:** `valence = clamp(event_valence + 2.0 × need_change −
   0.8 × mean_unmet_good_need, −1, 1)`, where `need_change = total_need_before
   − total_need_after` for the action. A neutral event still lowers valence when
@@ -756,8 +758,8 @@ values to make the disconnected loop healthy, not tuned as measurements.
   before updating `q` (`delta = r/4 + gamma·q − q`); `actual` is 1.0 for a
   normal outcome, 0.0 for a failed solve or empty reappraise. This keeps `q`
   from saturating so different payoffs stay different. A task file may carry
-  `pay` (default 1.0): solve success effects scale with pay, and pay above 1.0
-  adds `0.8 × (pay − 1)` to the learned reward. The solve target is chosen by
+  `pay` (default 1.0): solve success effects scale with pay. Learned value comes
+  from the real need change only; there is no extra pay bonus. The solve target is chosen by
   `1.5·q + 0.5·task_curiosity + 0.25/(1 + tries)`, with 35% of solve picks
   trying another seen task at random (seeded RNG).
 - **Habits yield to learning:** a habit grows only when its action relieves at

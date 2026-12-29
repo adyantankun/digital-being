@@ -1277,25 +1277,27 @@ numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
   mean unmet good need`. A starved being can have negative mood and recover.
 - **Learning reaches choices (P0-4):** score adds `1.5 × q[action:task]` (or
   `q[action]` for non-task actions), every action is learned, reward is divided
-  by 4 before updating `q`, and a task's `pay` field scales its solve effects
-  and adds `0.8 × (pay − 1)` to its learned reward. The solve target uses
-  `1.5·q + 0.5·task_curiosity + 0.25/(1+tries)`, with 35% random tries of another
-  seen task so a moved payoff can be found. Controlled 5-seed test (seeds 1, 2,
-  3, 7, 99): task A pays 2× for 400 picks, then task B pays 2× for 400 picks;
-  all 5 seeds pick A most in phase 1 and B most in phase 2. Habits grow only
+  by 4 before updating `q`, and a task's `pay` field scales its solve effects.
+  There is no extra pay bonus: learned value comes from the real need change
+  only. The solve target uses `1.5·q + 0.5·task_curiosity + 0.25/(1+tries)`, with
+  35% random tries of another seen task so a moved payoff can be found. Goal
+  predictions pass each change through the same shrunk gain as the action, so a
+  goal never promises more than the action gives. Live 5-seed test (seeds 1, 2,
+  3, 7, 99): in his real loop, task A pays 2× for 5,000 cycles, then task B
+  pays 2× for 5,000 cycles; all 5 seeds solve A more than B in phase 1 and B
+  more than A in phase 2. Habits grow only
   when an action relieves at least 0.05 need; a better learned goal can hold a
   habit back for free.
-- **Measured:** 158/158 tests pass. `python3 checkup.py` exits 0. On 10,000 solo
-  cycles over seeds 1, 2, 3, 7, 99, mean drives: curiosity 0.69, competence
-  0.79, order 0.39, tiredness 0.45, stress 0.20, social 0.35. Social sits at
-  its 0.35 floor in 92.0% of cycles; valence is below zero in 18.2% of cycles;
-  longest unhealthy stretch is 21 cycles of low order at startup (the "under
-  20" line prints False). A 5,000-cycle run action shares: solve 61.4%,
-  explore 19.6%, label 16.7%, reappraise 1.6%, sleep 0.7%, ask 0.0%, rest 0.0%.
-  Scrambling learned values changes 781 of 5,000 choices. With the pay bonus
-  turned off (`task_pay_reward` returns 0), the controlled payoff switch still
-  picks task B in phase 2 on 2 of 5 seeds (seeds 2 and 7); seeds 1, 3, and 99
-  keep task A.
+- **Measured:** 160/160 tests pass in 84.0 s. `python3 checkup.py` exits 0.
+  On 10,000 solo cycles over seeds 1, 2, 3, 7, 99, mean drives: curiosity
+  0.68, competence 0.79, order 0.40, tiredness 0.45, stress 0.19, social 0.35.
+  Social sits at its 0.35 floor in 92.0% of cycles; valence is below zero in
+  19.2% of cycles; longest unhealthy stretch is 26 cycles of low order at
+  startup (the "under 20" line prints False). A 5,000-cycle run action shares:
+  solve 59.4%, explore 18.6%, label 18.5%, reappraise 2.6%, sleep 0.7%,
+  ask 0.1%, rest 0.0%. Scrambling learned values changes 762 of 5,000 choices.
+  The live 5-seed payoff test passes without any pay bonus: all 5 seeds solve
+  the double-paying task most, then switch when the double pay moves.
 - **Not yet (Task 5 and later phases):** message meaning still does not change
   his state (kind and cruel words give identical numbers), the reply is not a
   separate visible diary field, chat still loses the one call on reflection
