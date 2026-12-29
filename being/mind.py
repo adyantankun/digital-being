@@ -16,6 +16,7 @@ HABIT_GAIN = 0.2
 HABIT_LOSS = 0.1
 HABIT_COST = 0.10
 HABIT_OVERLAP = 0.6
+HABIT_LEARNED_MARGIN = 0.05
 STRESS_HIGH = 0.5
 HABIT_ACTIONS = ("explore", "solve", "rest")
 
@@ -107,12 +108,18 @@ def safety_ok(habit, limits):
     return True
 
 
+def learned_value(state, action, task=None):
+    """Learned value for one action/task, same key form as goals.q_key."""
+    key = "%s:%s" % (action, task) if task else action
+    return state.get("q", {}).get(key, 0.0)
+
+
 def decide(state, habit, chosen, limits):
     """Return (status, habit_or_None).
 
     status is one of:
       fired             - the habit runs instead of the goal list
-      overridden_goal   - a pushed need holds it back (willpower cost paid)
+      overridden_goal   - a pushed need or a clearly better learned goal holds it back
       overridden_safety - the fence stops it (no willpower cost)
     When the goal is held, use the chosen goal. Otherwise use the habit.
     """
@@ -122,6 +129,11 @@ def decide(state, habit, chosen, limits):
             and chosen.get("task") == habit.get("task")):
         return "fired", habit
     wp = state.get("willpower", 1.0)
+    if chosen and chosen.get("feasibility", 0.0) > 0:
+        gain = (learned_value(state, chosen.get("action"), chosen.get("task"))
+                - learned_value(state, habit.get("action"), habit.get("task")))
+        if gain >= HABIT_LEARNED_MARGIN:
+            return "overridden_goal", None      # a better learned goal wins for free
     if chosen and chosen.get("pushed") and wp >= HABIT_COST:
         state["willpower"] = round(max(0.0, wp - HABIT_COST), 4)
         return "overridden_goal", None

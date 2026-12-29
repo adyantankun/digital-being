@@ -3,6 +3,7 @@
 Run from the repo root:
     python3 -m unittest being.tests.test_phase1 -v
 """
+import collections
 import os
 import random
 import shutil
@@ -42,6 +43,39 @@ class Phase0Test(unittest.TestCase):
         # the damaged copy is kept as a before-restore snapshot, not lost
         self.assertTrue(any("before-restore" in os.path.basename(p)
                             for p in b.store.list_snapshots()))
+
+    def test_restore_never_overwrites_a_newer_healthy_state(self):
+        b, home = self.make()
+        for _ in range(5):
+            b.tick()
+        snap = runner.backup_home(home)
+        for _ in range(5):
+            b.tick()
+        self.assertEqual(Being(home).state["cycle"], 10)
+        self.assertIsNone(runner.restore_home(home))      # healthy newer state: no restore
+        self.assertEqual(Being(home).state["cycle"], 10)
+        self.assertFalse(any("before-restore" in os.path.basename(p)
+                             for p in b.store.list_snapshots()))
+        # an explicit forced restore is still a deliberate rollback
+        self.assertEqual(runner.restore_home(home, force=True), snap)
+        self.assertEqual(Being(home).state["cycle"], 5)
+        self.assertTrue(any("before-restore" in os.path.basename(p)
+                            for p in b.store.list_snapshots()))
+
+    def test_start_restores_only_when_state_is_missing_or_damaged(self):
+        b, home = self.make()
+        for _ in range(4):
+            b.tick()
+        snap = runner.backup_home(home)
+        self.assertEqual(Being(home).state["cycle"], 4)   # healthy: no rollback
+        for bad in ("{", "{}"):
+            with open(os.path.join(home, "self.json"), "w", encoding="utf-8") as f:
+                f.write(bad)
+            b2 = Being(home)                             # damaged: restore latest snapshot
+            self.assertEqual(b2.state["cycle"], 4)
+            self.assertTrue(os.path.isdir(snap))
+        os.remove(os.path.join(home, "self.json"))
+        self.assertEqual(Being(home).state["cycle"], 4)  # missing: restore latest snapshot
 
     def test_daily_snapshot_and_restore_without_state(self):
         b, home = self.make()
@@ -134,6 +168,16 @@ class Phase1DrivesTest(unittest.TestCase):
         self.assertAlmostEqual(st["drives"]["order"]["x"], drives.SLEEP_ORDER, places=6)
         self.assertAlmostEqual(st["drives"]["stress"]["x"], 0.24, places=4)
         self.assertAlmostEqual(st["drives"]["tiredness"]["x"], 0.10, places=6)
+
+    def test_sleep_follows_tiredness_not_idle_or_pressure(self):
+        st = new_state()
+        st["idle"] = 500
+        st["sleep_pressure"] = 5.0
+        self.assertFalse(drives.sleep_due(st))
+        st["drives"]["tiredness"]["x"] = drives.SLEEP_AT - 0.01
+        self.assertFalse(drives.sleep_due(st))
+        st["drives"]["tiredness"]["x"] = drives.SLEEP_AT
+        self.assertTrue(drives.sleep_due(st))
 
     def test_solo_life_has_no_pinned_drive(self):
         b, _ = self.make()
@@ -248,6 +292,50 @@ class Phase1LearningTest(unittest.TestCase):
             b.act(action, task)
             key = goals.q_key(action, task)
             self.assertIn(key, b.state["q"], action)
+
+    def test_task_pay_moves_choices_on_five_seeds(self):
+        """A controlled choice between tasks: double pay for A, then for B."""
+        seeds = (1, 2, 3, 7, 99)
+
+        def ready(st):
+            for d in st["drives"].values():
+                d["x"] = d["set"]
+            st["drives"]["competence"]["x"] = 0.45
+            st["drives"]["stress"]["x"] = 0.10
+            st["drives"]["tiredness"]["x"] = 0.10
+            for k in ("valence", "arousal", "mood"):
+                st["affect"][k] = 0.0
+            for k in st["streaks"]:
+                st["streaks"][k] = 0
+            st["willpower"] = 1.0
+
+        for seed in seeds:
+            home = tempfile.mkdtemp(prefix="being_pay_")
+            self.addCleanup(shutil.rmtree, home, True)
+            b = Being(home, seed=seed)
+            b.store.save = lambda s: None
+            b.store.append_log = lambda e: None
+            b.state["seen"] = {t: 1 for t in b.world.task_ids()}
+            high = {"task": "task_A"}
+            b.world.pay = lambda tid, h=high: 2.0 if tid == h["task"] else 1.0
+
+            def choose(n):
+                counts = collections.Counter()
+                for _ in range(n):
+                    ready(b.state)
+                    chosen, _, _ = goals.select(
+                        b.state, goals.generate(b.state, b.world, rng=b.rng))
+                    counts[chosen.get("task") or chosen["action"]] += 1
+                    b.act(chosen["action"], chosen.get("task"), goal_id=chosen["id"])
+                return counts
+
+            first = choose(400)
+            high["task"] = "task_B"
+            second = choose(400)
+            self.assertEqual(max(first, key=first.get), "task_A", seed)
+            self.assertEqual(max(second, key=second.get), "task_B", seed)
+            self.assertGreater(first["task_A"], first["task_B"], seed)
+            self.assertGreater(second["task_B"], second["task_A"], seed)
 
     def test_scrambling_learned_values_changes_choices(self):
         def new_logged():

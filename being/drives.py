@@ -20,8 +20,6 @@ PRESSURE = [k for k, v in DRIVES.items() if v["kind"] == "pressure"]
 PUSH = 0.5
 PUSH_CYCLES = 5
 SLEEP_AT = 0.80
-SLEEP_PRESSURE_AT = 1.0
-SLEEP_IDLE_AT = 20
 NOISE = 0.01
 UNMET_FOR_STRESS = 0.7
 # Phase 1: social need stops decaying at this floor (need = 0.50, no endless push).
@@ -31,7 +29,7 @@ SOCIAL_FLOOR = 0.35
 STRESS_TARGET_GAIN = 0.8
 STRESS_RATE = 0.08
 # Sleep gives back order/energy and cuts stress to this fraction.
-SLEEP_ORDER = 0.70
+SLEEP_ORDER = 1.0
 SLEEP_STRESS_FACTOR = 0.30
 
 
@@ -99,6 +97,5 @@ def push(state, name):
 
 
 def sleep_due(state):
-    return (state["drives"]["tiredness"]["x"] >= SLEEP_AT
-            or state.get("sleep_pressure", 0.0) >= SLEEP_PRESSURE_AT
-            or state.get("idle", 0) >= SLEEP_IDLE_AT)
+    """Sleep follows tiredness only, not a cycle timer or idle count."""
+    return state["drives"]["tiredness"]["x"] >= SLEEP_AT

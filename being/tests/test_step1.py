@@ -40,7 +40,7 @@ class Step1Test(unittest.TestCase):
             self.assertEqual(len(ln["drives"]), 6)
         self.assertEqual([ln["cycle"] for ln in lines], list(range(1, 51)))
         actions = [ln["action"] for ln in lines]
-        self.assertIn("sleep", actions)                      # idle sleep at 20 and 40
+        self.assertNotIn("sleep", actions)                   # tiredness decides sleep; 50 cycles is too short
         self.assertIn("solve", actions)
         self.assertTrue(any(a == "solve" and o == "success" for a, o in zip(actions, [l["outcome"] for l in lines])))
         self.assertTrue(os.listdir(os.path.join(b.store.sandbox, "answers")))

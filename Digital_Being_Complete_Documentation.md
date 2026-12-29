@@ -555,8 +555,8 @@ existing statistics rule.
 
 ### 11.3 Sleep (element 16)
 
-Runs on tiredness > 0.8 or after 20 cycles with no input. One sleep does five
-jobs:
+Runs when tiredness reaches 0.8 (Phase 1 removed the 20-cycle idle timer and
+sleep-pressure trigger). One sleep does five jobs:
 
 1. Compress the day's episodes into 1-3 semantic rules (source = statistics).
 2. Replay 5 random salient episodes (+0.1 strength each). Salient = |valence| >=
@@ -1251,28 +1251,40 @@ numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
 - **Protect him (Phase 0):** `being_run/` and `being_home_backups/` are ignored
   by git and `being_run` is removed from the git index (the working copy stays).
   The runner snapshots the whole home to `<home>/snapshots/` daily and on
-  demand (`--backup`), keeps the latest 14, and restores the latest or a named
-  snapshot (`--restore`), snapshotting a live home before overwrite. Colab keeps
-  HOME on Drive at `MyDrive/DigitalBeing/being_run`.
+  demand (`--backup`), keeps the latest 14, and restores only when `self.json`
+  is missing or damaged (`restore_if_needed`). A healthy newer self.json is never
+  rolled back; `--restore [SNAPSHOT]` needs `--force` to overwrite it. A
+  before-restore copy is kept but is not marked latest. Colab keeps HOME on
+  Drive at `MyDrive/DigitalBeing/being_run`.
 - **Pace (Phase 0):** the runner waits 2.0 s between cycle starts
   (`limits.json` `pace_seconds`, `--pace`; `0` for fast tests). Direct ticks in
   tests stay fast. Old per-cycle decay is unchanged for now; per-real-hour decay
   is a later phase.
 - **Drives recover (P0-1):** stress moves toward `0.8 × mean unmet good need`
-  at rate 0.08; social need floors at 0.35; sleep restores order/energy to at
-  least 0.70 and cuts stress to 0.30×.
+  at rate 0.08; social need floors at 0.35; sleep restores order/energy to 1.0
+  and cuts stress to 0.30×. Sleep is decided by tiredness reaching 0.80 alone.
 - **One effect table (P0-2):** `goals.EFFECTS` feeds both predictions and
   `loop.act`; `label` and `reappraise` now really lower stress by 0.02 and spend
   0.02 order; `ask` no longer promises social +0.25.
 - **Feelings from needs (P0-3):** valence adds `2.0 × need_change − 0.8 ×
   mean unmet good need`. A starved being can have negative mood and recover.
-- **Learning reaches choices (P0-4):** score adds `0.5 × q[action:task]` (or
-  `q[action]` for non-task actions), and every action is learned.
-- **Measured:** 150/150 tests pass; `python3 checkup.py` exits 0. On 10,000 solo
-  cycles over seeds 1, 2, 3, 7, 99, mean stress 0.11, order 0.45, social 0.35;
-  longest unhealthy stretch 0 cycles. A 5,000-cycle run chooses explore 4606,
-  solve 133, ask 3, label 8, sleep 250 (was 1936/142/28/2249/250). Scrambling
-  learned values changes 96 of 5,000 choices (was 0).
+- **Learning reaches choices (P0-4):** score adds `1.5 × q[action:task]` (or
+  `q[action]` for non-task actions), every action is learned, reward is divided
+  by 4 before updating `q`, and a task's `pay` field scales its solve effects
+  and adds `0.8 × (pay − 1)` to its learned reward. The solve target uses
+  `1.5·q + 0.5·task_curiosity + 0.25/(1+tries)`, with 35% random tries of another
+  seen task so a moved payoff can be found. Controlled 5-seed test (seeds 1, 2,
+  3, 7, 99): task A pays 2× for 400 picks, then task B pays 2× for 400 picks;
+  all 5 seeds pick A most in phase 1 and B most in phase 2. Habits grow only
+  when an action relieves at least 0.05 need; a better learned goal can hold a
+  habit back for free.
+- **Measured:** 154/154 tests pass. `python3 checkup.py` exits 0. On 10,000 solo
+  cycles over seeds 1, 2, 3, 7, 99, mean stress 0.03, order 0.93, social 0.35;
+  social sits at its 0.35 floor in 91.8% of cycles; valence is below zero in
+  0.3% of cycles; longest unhealthy stretch is 21 cycles of low order at
+  startup (the "under 20" line prints False). A 5,000-cycle run chooses explore
+  880, solve 2641, ask 4, label 1439, reappraise 2, sleep 34. Scrambling learned
+  values changes 186 of 5,000 choices.
 - **Not yet (Task 5 and later phases):** message meaning still does not change
   his state (kind and cruel words give identical numbers), the reply is not a
   separate visible diary field, chat still loses the one call on reflection

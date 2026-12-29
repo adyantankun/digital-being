@@ -30,7 +30,11 @@ LABEL_BONUS = 0.6
 REAPPRAISE_VALENCE_AT = -0.05
 REAPPRAISE_BONUS = 0.6
 # --- Phase 1: one effect table for predictions and actions; learned values ---
-LEARNED_WEIGHT = 0.5     # goal score += 0.5 * learned value q[action:task]
+LEARNED_WEIGHT = 1.5     # goal score += 1.5 * learned value q[action:task]
+TASK_CURIOSITY = 0.5     # solve target also sees task curiosity
+TASK_OPTIMISM = 0.25     # untried tasks keep some pull, so a moved payoff is found
+TASK_EXPLORE = 0.35      # share of solve choices that try another seen task
+TASK_PAY_GAIN = 0.80     # pay above 1.0 adds this much to the solve's learned reward
 EFFECTS = {
     "explore": {"curiosity": 0.20, "competence": 0.02, "order": -0.02},
     "solve": {"competence": 0.15, "order": 0.08},      # +0.10 - 0.02 cost
@@ -48,9 +52,14 @@ def q_key(action, task=None):
     return "%s:%s" % (action, task) if task else action
 
 
-def effects_for(action):
-    """Copy of the one effect table entry for an action."""
-    return dict(EFFECTS.get(action, {}))
+def task_pay_reward(pay):
+    """Extra learned reward for a task that pays more than the base 1.0."""
+    return TASK_PAY_GAIN * (float(pay) - 1.0)
+
+
+def effects_for(action, scale=1.0):
+    """Copy of the one effect table entry for an action, scaled by task pay."""
+    return {k: v * scale for k, v in EFFECTS.get(action, {}).items()}
 
 
 def information_gap(seen):
@@ -108,7 +117,15 @@ def predicted_reward(state, effects):
     return clamp(total * PREDICTED_SCALE)
 
 
-def generate(state, world):
+def task_value(state, action, tid):
+    """Learned value plus task curiosity and a small optimism bonus for low tries."""
+    q = state.get("q", {}).get(q_key(action, tid), 0.0)
+    tries = int(state.get("stats", {}).get(tid, {}).get("tries", 0))
+    return (LEARNED_WEIGHT * q + TASK_CURIOSITY * curiosity_score(state, tid)
+            + TASK_OPTIMISM / (1.0 + tries))
+
+
+def generate(state, world, rng=None):
     d = state["drives"]
     ids = world.task_ids()
     cur = {t: curiosity_score(state, t) for t in ids}
@@ -128,7 +145,10 @@ def generate(state, world):
     seen = world.seen(state)
     best = None
     if seen:
-        best = min(seen, key=lambda t: (-cur[t], state["stats"].get(t, {}).get("tries", 0), t))
+        best = min(seen, key=lambda t: (-task_value(state, "solve", t),
+                                        state["stats"].get(t, {}).get("tries", 0), t))
+        if rng is not None and len(seen) > 1 and rng.random() < TASK_EXPLORE:
+            best = rng.choice(seen)
     out.append({
         "id": "solve " + (best or "?"), "action": "solve", "task": best,
         "drive": "competence", "trait": "creativity",

@@ -92,7 +92,7 @@ class Store:
         out.sort(key=lambda p: (os.path.getmtime(p), os.path.basename(p)))
         return out
 
-    def snapshot(self, label=None, keep=SNAPSHOT_KEEP):
+    def snapshot(self, label=None, keep=SNAPSHOT_KEEP, latest=True):
         """Copy the whole home (state, log, limits, sandbox, backups) to snapshots/.
 
         Returns the snapshot path, or None when there is no saved state yet.
@@ -122,8 +122,9 @@ class Store:
         os.replace(tmp, dst)
         if os.path.isdir(old):
             shutil.rmtree(old)
-        with open(os.path.join(self.snapshot_dir, LATEST_FILE), "w", encoding="utf-8") as f:
-            f.write(label + "\n")
+        if latest:
+            with open(os.path.join(self.snapshot_dir, LATEST_FILE), "w", encoding="utf-8") as f:
+                f.write(label + "\n")
         snaps = self.list_snapshots()
         for path in snaps[:-max(1, keep)]:
             shutil.rmtree(path, ignore_errors=True)
@@ -144,12 +145,38 @@ class Store:
         snaps = self.list_snapshots()
         return snaps[-1] if snaps else None
 
-    def restore(self, snapshot=None):
+    def state_healthy(self):
+        """True when self.json exists and holds a JSON object."""
+        if not os.path.exists(self.state_path):
+            return False
+        try:
+            with open(self.state_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        return isinstance(data, dict) and "cycle" in data and "drives" in data
+
+    def restore_if_needed(self):
+        """Restore the latest snapshot only when self.json is missing or damaged.
+
+        A healthy live state is never overwritten. Returns the snapshot path
+        used, or None when no restore happened.
+        """
+        if self.state_healthy():
+            return None
+        if not self.latest_snapshot():
+            return None
+        return self.restore()
+
+    def restore(self, snapshot=None, force=False):
         """Restore a snapshot into this home. Default: the latest one.
 
-        If the home already holds state, snapshot it first as before-restore-*.
-        Returns the snapshot path used, or None if no snapshot exists.
+        A healthy live state is kept unless force is True. Before a restore
+        replaces any existing state file, snapshot it as before-restore-*.
+        Returns the snapshot path used, or None if no restore happened.
         """
+        if self.state_healthy() and not force:
+            return None
         src = snapshot or self.latest_snapshot()
         if not src:
             return None
@@ -158,7 +185,9 @@ class Store:
         if not os.path.isdir(src) or not os.path.exists(os.path.join(src, "self.json")):
             return None
         if os.path.exists(self.state_path):
-            self.snapshot(label="before-restore-" + time.strftime("%Y%m%d-%H%M%S"))
+            # keep a copy of the old home, but do not make it the newest snapshot
+            self.snapshot(label="before-restore-" + time.strftime("%Y%m%d-%H%M%S"),
+                          latest=False)
         for item in SNAPSHOT_ITEMS:
             s = os.path.join(src, item)
             d = os.path.join(self.home, item)

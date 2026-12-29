@@ -733,8 +733,10 @@ values to make the disconnected loop healthy, not tuned as measurements.
 - **Drives (§1 update):** social need decays only to floor 0.35 (need 0.50, so
   it cannot push forever alone). Stress target = `0.8 × mean positive unmet
   need of the four good drives`; each tick `stress += 0.08 × (target − stress)`.
-  Sleep sets order/energy to `max(x, 0.70)`, multiplies stress by 0.30 and sets
-  tiredness 0.10. No base stress decay is added on top of the target rule.
+  Sleep sets order/energy to `max(x, 1.0)`, multiplies stress by 0.30 and sets
+  tiredness 0.10. Sleep happens only when tiredness reaches 0.80; the old
+  20-cycle idle timer and sleep-pressure trigger no longer put him to sleep.
+  No base stress decay is added on top of the target rule.
 - **One effect table (`goals.EFFECTS`):** explore `{curiosity +0.20,
   competence +0.02, order −0.02}`; solve success `{competence +0.15, order
   +0.08}`; solve failure `{competence −0.02, stress +0.05, order −0.02}`;
@@ -745,14 +747,27 @@ values to make the disconnected loop healthy, not tuned as measurements.
   0.8 × mean_unmet_good_need, −1, 1)`, where `need_change = total_need_before
   − total_need_after` for the action. A neutral event still lowers valence when
   the good needs are unmet; feeding raises it. Mood update is unchanged.
-- **Learned value in choice:** `score += 0.5 × q(q_key(action, task))`, with key
+- **Learned value in choice:** `score += 1.5 × q(q_key(action, task))`, with key
   `action:task` for task actions and `action` otherwise. `learn` is called for
-  every allowed action; `actual` is 1.0 for a normal outcome, 0.0 for a failed
-  solve or empty reappraise.
+  every allowed action and divides the raw need change by `REWARD_SCALE = 4.0`
+  before updating `q` (`delta = r/4 + gamma·q − q`); `actual` is 1.0 for a
+  normal outcome, 0.0 for a failed solve or empty reappraise. This keeps `q`
+  from saturating so different payoffs stay different. A task file may carry
+  `pay` (default 1.0): solve success effects scale with pay, and pay above 1.0
+  adds `0.8 × (pay − 1)` to the learned reward. The solve target is chosen by
+  `1.5·q + 0.5·task_curiosity + 0.25/(1 + tries)`, with 35% of solve picks
+  trying another seen task at random (seeded RNG).
+- **Habits yield to learning:** a habit grows only when its action relieves at
+  least `0.05` of real need; zero-reward repeats count as misses and decay.
+  A chosen goal whose learned value beats the habit's by at least `0.05` holds
+  the habit back for free. Pushed needs still cost 0.10 willpower.
 - **Snapshots and restore:** full home copied to `<home>/snapshots/<label>/`
   (state, log, limits, inbox, STOP, runner logs, backups, sandbox, drive; not
   snapshots). `LATEST.txt` names the newest; last 14 kept. Runner start updates
-  `daily-YYYY-MM-DD`; `--backup` makes one now; `--restore [SNAPSHOT]` restores
-  latest or named, first snapshotting a live home as `before-restore-*`.
+  `daily-YYYY-MM-DD`; `--backup` makes one now. Restore runs at start only when
+  `self.json` is missing or damaged (`restore_if_needed`); a healthy state is
+  never overwritten. `--restore [SNAPSHOT]` needs `--force` to overwrite a
+  healthy state, first snapshotting the old home as `before-restore-*` (that
+  copy never becomes `LATEST.txt`).
 - **Private home:** `being_run/` and `being_home_backups/` are ignored by git.
   Colab keeps HOME on Drive at `MyDrive/DigitalBeing/being_run`.

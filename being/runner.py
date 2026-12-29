@@ -100,14 +100,21 @@ def backup_home(home=None, label=None):
     return Store(home).snapshot(label=label)
 
 
-def restore_home(home=None, snapshot=None):
+def restore_if_needed(home=None):
+    """Restore the latest snapshot only when self.json is missing or damaged."""
+    home = os.path.abspath(home or DEFAULT_HOME)
+    return Store(home).restore_if_needed()
+
+
+def restore_home(home=None, snapshot=None, force=False):
     """Restore the latest (or a named) snapshot into the home.
 
-    If the home already has state, it is snapshotted first as before-restore-*.
-    Returns the snapshot folder used, or None when none exists.
+    A healthy self.json is kept unless force is True. Before a restore replaces
+    an existing state file, the home is snapshotted as before-restore-*.
+    Returns the snapshot folder used, or None when no restore happened.
     """
     home = os.path.abspath(home or DEFAULT_HOME)
-    return Store(home).restore(snapshot=snapshot)
+    return Store(home).restore(snapshot=snapshot, force=force)
 
 
 def daily_backup(home=None):
@@ -398,7 +405,9 @@ def main(argv=None):
     p.add_argument("--backup", action="store_true",
                    help="snapshot the home now and exit")
     p.add_argument("--restore", nargs="?", const="", default=None, metavar="SNAPSHOT",
-                   help="restore the latest or named snapshot and exit")
+                   help="restore the latest or named snapshot when self.json is missing or damaged")
+    p.add_argument("--force", action="store_true",
+                   help="with --restore: overwrite a healthy self.json")
     p.add_argument("--status", action="store_true", help="print the state on disk and exit")
     p.add_argument("--stop", action="store_true", help="turn the stop flag on and exit")
     p.add_argument("--clear-stop", action="store_true", help="turn the stop flag off and exit")
@@ -416,8 +425,13 @@ def main(argv=None):
         print("Snapshot: " + path if path else "No saved state yet. Nothing to back up.")
         return 0
     if a.restore is not None:
-        path = restore_home(a.home, a.restore or None)
-        print("Restored from: " + path if path else "No snapshot found. Nothing was restored.")
+        path = restore_home(a.home, a.restore or None, force=a.force)
+        if path:
+            print("Restored from: " + path)
+        elif Store(os.path.abspath(a.home or DEFAULT_HOME)).state_healthy():
+            print("self.json is healthy. Nothing was restored. Use --force to overwrite it.")
+        else:
+            print("No snapshot found. Nothing was restored.")
         return 0
     if a.clear_stop:
         print("Stop flag cleared." if clear_stop(a.home) else "No stop flag was on.")

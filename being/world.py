@@ -55,6 +55,14 @@ class World:
     def read(self, tid):
         return dict(self._specs[tid])
 
+    def pay(self, tid):
+        """Reward multiplier for a task (task file field 'pay'; default 1.0)."""
+        spec = self._specs.get(tid, {})
+        try:
+            return max(0.0, float(spec.get("pay", 1.0)))
+        except (TypeError, ValueError):
+            return 1.0
+
     def unseen(self, state):
         return [t for t in self.task_ids() if state["seen"].get(t, 0) == 0]
 

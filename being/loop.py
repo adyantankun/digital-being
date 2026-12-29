@@ -34,6 +34,8 @@ REFLECT_EVERY = 20
 REFLECT_LOG_MAX = 100
 FAIL_STRESS = 0.05
 FAIL_COMPETENCE = -0.02
+REWARD_SCALE = 4.0       # raw need change is divided by this before learning
+HABIT_REWARD_MIN = 0.05  # habits grow only when the action relieves real need
 
 
 def new_state():
@@ -82,6 +84,7 @@ def _upgrade(state):
 class Being:
     def __init__(self, home, seed=0, llm=None):
         self.store = Store(home)
+        self.store.restore_if_needed()   # only if self.json is missing or damaged
         self.rng = random.Random(seed)
         self.world = World(self.store.sandbox)
         self.llm = llm                 # optional text caller for tests or a model
@@ -192,7 +195,8 @@ class Being:
         v = st["q"].get(key, 0.0)
         # V(next) = V(now): the value of trying this task again. Patience
         # (serotonin-like) raises gamma, so the future weighs more (Step 3).
-        delta = r_raw + appraisal.gamma(st) * v - v
+        # Scale raw need change so learned values keep room to differ.
+        delta = r_raw / REWARD_SCALE + appraisal.gamma(st) * v - v
         expected = st["expect"].get(key, 0.5)
         surprise = abs(actual - expected) >= 0.5
         ch["norepinephrine"] = 1.0 if surprise else max(0.0, ch["norepinephrine"] * 0.7)
@@ -217,6 +221,7 @@ class Being:
             return {"outcome": out, "reason": "not in allowed actions"}
 
         need_before = drives.total_need(st["drives"])
+        pay_bonus = 0.0
         switch = False
         if task is not None and st["work"]["task"] is not None and task != st["work"]["task"]:
             drives.change(st["drives"], "order", -SWITCH_COST)
@@ -259,7 +264,9 @@ class Being:
             mind.record_strategy(st, tid, strategy, res["correct"])
             if res["correct"]:
                 outcome = "success"
-                drives.apply_effects(st["drives"], goals.effects_for("solve"))
+                pay = self.world.pay(tid)
+                drives.apply_effects(st["drives"], goals.effects_for("solve", scale=pay))
+                pay_bonus = goals.task_pay_reward(pay)
                 stats["success"] += 1
                 st["counters"]["solve_success"] += 1
                 ev.update({"kind": "creativity", "newness": 0.2, "goal_fit": 0.8,
@@ -315,9 +322,11 @@ class Being:
                                  need_change=need_before - need_after)
         r_raw = need_before - need_after
         key = goals.q_key(action, task)
-        self.learn(key, actual, r_raw)
+        self.learn(key, actual, r_raw + pay_bonus)
         if action in mind.HABIT_ACTIONS and outcome in ("seen", "success", "rested", "failure"):
-            mind.learn_habit(st, action, task, success=(outcome != "failure"))
+            # A habit grows only when the action still relieves a need.
+            mind.learn_habit(st, action, task,
+                             success=(outcome != "failure" and r_raw >= HABIT_REWARD_MIN))
         st["appraisals"].append({
             "newness": app["newness"], "goal_fit": ev["goal_fit"],
             "social": bool(ev.get("social")),
@@ -485,7 +494,7 @@ class Being:
             self._drive_check()
             return "sleep"
 
-        cands = goals.generate(st, self.world)
+        cands = goals.generate(st, self.world, rng=self.rng)
         self._wish_idea(cands, notes)
         chosen, scored, close = goals.select(st, cands)
         goal = self._choose_action(chosen, close, notes)

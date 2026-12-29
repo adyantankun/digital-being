@@ -28,8 +28,9 @@ Then run the cells **one at a time**, from top to bottom. Do **not** use **Runti
 5. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
 The start cell mounts Google Drive and keeps his home at
-`MyDrive/DigitalBeing/being_run`. It restores the latest snapshot if the home
-is missing. The repo no longer contains his private state (`being_run/` is
+`MyDrive/DigitalBeing/being_run`. It restores the latest snapshot only when
+`self.json` is missing or damaged; a healthy newer `self.json` is never
+overwritten. The repo no longer contains his private state (`being_run/` is
 ignored by git). If an older notebook copy has state in
 `digital-being/being_run/`, the setup cell copies it to Drive before it pulls
 new code.
@@ -60,7 +61,8 @@ python3 -m being.runner --status       # show where the being is now
 python3 -m being.runner --stop         # turn the stop flag on
 python3 -m being.runner --clear-stop   # turn the stop flag off again
 python3 -m being.runner --backup       # copy the whole home to snapshots/
-python3 -m being.runner --restore      # restore the latest snapshot
+python3 -m being.runner --restore      # restore the latest snapshot if self.json is missing or damaged
+python3 -m being.runner --restore --force  # roll back a healthy state on purpose
 ```
 
 Other options: `--cycles N` (stop after N cycles), `--checkpoint-every K` (one
@@ -71,7 +73,8 @@ default `being_run`).
 `being_run/` is ignored by git so his state and conversations stay private.
 The runner keeps the last 10 per-cycle states in `backups/` and updates a daily
 full-home snapshot in `snapshots/`. For another machine, copy the home folder
-or the `snapshots/` folder there and run `--restore`.
+or the `snapshots/` folder there and run `--restore` (it only fills a missing or
+damaged state; add `--force` for a deliberate rollback).
 
 ## Run the tests
 
@@ -114,8 +117,10 @@ Steps 0 to 9 and Phase 0/1 of the deep analysis are done. The being runs on its
 own for hours, saves his state, and stops on the stop flag. Phase 0 protects
 his home on Drive (or a chosen folder), snapshots it and paces the runner at
 2 seconds per cycle. Phase 1 connects his drives, feelings and reward learning:
-needs recover, stress falls again, sleep restores energy, mood can be negative
-when starved, and learned values change goal scores for every action.
+needs recover, stress falls again, sleep follows tiredness (not a 20-cycle
+timer), mood can be negative when starved, and learned values change goal and
+task choices. A task's `pay` field can make it pay more; the being learns which
+task pays and switches when the payoff moves.
 
 Still not connected from the analysis: your messages do not yet change his
 inner state from their meaning (warm and hostile words give the same numbers),

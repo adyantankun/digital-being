@@ -61,7 +61,11 @@ for _ in range(5000):
     b.tick()
 for k in ("stress", "order", "social"):
     print("mean %-6s %.2f" % (k, sum(e["drives"][k] for e in log[1000:]) / 4000))
-print("cycles with negative valence:", sum(e["emotion"]["valence"] < 0 for e in log))
+print("social at floor: %.1f%%"
+      % (100.0 * sum(e["drives"]["social"] <= drives.SOCIAL_FLOOR + 1e-9 for e in log) / len(log)))
+print("cycles with negative valence: %d (%.1f%%)"
+      % (sum(e["emotion"]["valence"] < 0 for e in log),
+         100.0 * sum(e["emotion"]["valence"] < 0 for e in log) / len(log)))
 print("actions:", dict(collections.Counter(e["action"] for e in log)))
 
 # 2. does learned value change behaviour?
@@ -126,6 +130,7 @@ print("chat reply calls:", dict(got))
 # 6. Phase 1: 10,000 solo cycles on five seeds; longest unhealthy stretch
 print("health (%d cycles, seeds %s):" % (HEALTH_CYCLES, ", ".join(str(s) for s in SEEDS)))
 all_worst = {k: 0 for k in GOOD + PRESSURE}
+total_cycles = total_floor = total_neg = 0
 for seed in SEEDS:
     b, log = new(seed=seed)
     for _ in range(HEALTH_CYCLES):
@@ -140,8 +145,16 @@ for seed in SEEDS:
             best = max(best, run_len)
         worst[k] = best
         all_worst[k] = max(all_worst[k], best)
-    print("  seed %-2d stress %.2f order %.2f social %.2f; negative valence %d"
+    floor = sum(1 for e in log if e["drives"]["social"] <= drives.SOCIAL_FLOOR + 1e-9)
+    neg = sum(1 for e in log if e["emotion"]["valence"] < 0)
+    total_cycles += len(log)
+    total_floor += floor
+    total_neg += neg
+    print("  seed %-2d stress %.2f order %.2f social %.2f; social at floor %.1f%%; "
+          "valence below zero %d (%.1f%%)"
           % (seed, means["stress"], means["order"], means["social"],
-             sum(e["emotion"]["valence"] < 0 for e in log)))
+             100.0 * floor / len(log), neg, 100.0 * neg / len(log)))
+print("health totals: social at floor %.1f%%, valence below zero %.1f%%"
+      % (100.0 * total_floor / total_cycles, 100.0 * total_neg / total_cycles))
 print("longest unhealthy stretch (cycles):", all_worst)
 print("all stretches under 20 cycles:", all(v < 20 for v in all_worst.values()))
