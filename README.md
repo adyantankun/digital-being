@@ -19,12 +19,12 @@ Click this link to open the notebook in Google Colab:
 
 https://colab.research.google.com/github/adyantankun/digital-being/blob/main/Digital_Being_Colab.ipynb
 
-Then run the cells from top to bottom (menu: **Runtime -> Run all**).
+Then run the cells **one at a time**, from top to bottom. Do **not** use **Runtime -> Run all** — it would also run the stop cell and stop the being after a few seconds.
 
 1. The first cell gets the project files from GitHub.
 2. The second cell starts the being in the background for 12 hours (`HOURS` in that cell).
 3. The third cell shows where the being is now. Run it again at any time.
-4. The last cell turns the stop flag on. The being stops after its current cycle.
+4. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
 The being saves its state every cycle in `being_run/`. When you start it again,
 it goes on from the saved state. The project comes from GitHub with a saved
