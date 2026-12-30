@@ -43,7 +43,7 @@ POSITIVE_WORDS = frozenset((
 ))
 NEGATIVE_WORDS = frozenset((
     "hate", "hated", "hates", "hating", "bad", "awful", "terrible",
-    "horrible", "stupid", "idiot", "useless", "cruel", "mean", "ugly",
+    "horrible", "stupid", "idiot", "useless", "cruel", "ugly",
     "angry", "sad", "afraid", "scared", "worried", "upset", "hurt",
     "hurts", "pain", "broken", "wrong", "dumb", "fool", "trash",
     "garbage", "shut", "die", "kill", "lonely", "alone", "worst",
@@ -58,26 +58,51 @@ NEGATORS = frozenset((
 INTENSIFIERS = {"very": 1.5, "really": 1.5, "so": 1.3, "truly": 1.5,
                "extremely": 2.0}
 NEGATION_WINDOW = 2
+# Kind phrases: each one counts as one kind word.
+KIND_PHRASES = (("miss", "you"), ("missed", "you"),
+                ("mean", "a", "lot"), ("means", "a", "lot"))
+# "mean" is unkind only after one of these words: "you are mean" is cruel,
+# "what do you mean?" is not.
+MEAN_UNKIND_AFTER = frozenset(("are", "you're", "so", "being", "very",
+                               "really", "was"))
+
+
+def _negated(tokens, start):
+    window = tokens[max(0, start - NEGATION_WINDOW):start]
+    return sum(1 for w in window if w in NEGATORS) % 2 == 1
 
 
 def message_meaning(text):
     """How the words of a message feel, from -1 (cruel) to +1 (kind).
 
     A small word list with simple negation ("not love" is negative) and
-    intensifiers ("very good" is stronger). Unknown words add nothing. The
-    same words always give the same number.
+    intensifiers ("very good" is stronger). A few kind phrases count as one
+    kind word. Unknown words add nothing. The same words always give the
+    same number.
     """
-    tokens = re.findall(r"[a-z']+", str(text).lower())
+    text = str(text).lower().replace("\u2019", "'")   # curly apostrophe = '
+    tokens = re.findall(r"[a-z']+", text)
     raw = 0.0
+    used = [False] * len(tokens)
+    for i in range(len(tokens)):
+        for phrase in KIND_PHRASES:
+            if tuple(tokens[i:i + len(phrase)]) == phrase:
+                raw += -1.0 if _negated(tokens, i) else 1.0
+                for j in range(i, i + len(phrase)):
+                    used[j] = True
+                break
     for i, tok in enumerate(tokens):
+        if used[i]:
+            continue
         if tok in POSITIVE_WORDS:
             base = 1.0
         elif tok in NEGATIVE_WORDS:
             base = -1.0
+        elif tok == "mean" and i > 0 and tokens[i - 1] in MEAN_UNKIND_AFTER:
+            base = -1.0
         else:
             continue
-        window = tokens[max(0, i - NEGATION_WINDOW):i]
-        if sum(1 for w in window if w in NEGATORS) % 2:
+        if _negated(tokens, i):
             base = -base
         if i > 0 and tokens[i - 1] in INTENSIFIERS:
             base *= INTENSIFIERS[tokens[i - 1]]

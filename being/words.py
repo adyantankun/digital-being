@@ -18,6 +18,7 @@ MAX_TOKENS = 120
 TIMEOUT_S = 10.0
 CALLS_PER_CYCLE = 1
 PLACES = ("narrator", "wishes", "night_note", "chat")
+DEFAULT_PLACES = ("chat",)      # limits llm.places; missing = chat only
 LLM_LOG_MAX = 100
 
 STATE_WORDS = (
@@ -37,6 +38,17 @@ RULE = ("Use only the numbers in the state below. Do not set, change, or invent 
         "Write plain text only, at most 120 tokens. ")
 HONESTY = ("Never write 'I feel', 'I am scared', 'I am happy', 'I am sad', "
            "'I am afraid', 'I am angry', or 'I am worried'.")
+# Chat has no numbers in its state and must never list any.
+CHAT_RULE = ("Never write any number or digit. Never list numbers. "
+             "Do not write JSON. Write plain text only. "
+             "Answer in one short sentence. ")
+# Chat state in plain words: thresholds for the mood and need phrases.
+MOOD_GOOD = 0.2
+MOOD_LOW = -0.1
+SOCIAL_LOW = 0.5
+TIREDNESS_HIGH = 0.6
+STRESS_HIGH = 0.5
+CURIOSITY_LOW = 0.5
 
 
 # ---------- safety check on every LLM output ----------
@@ -130,9 +142,32 @@ def night_note_prompt(snap, reflection_text, entry):
             "State: " + _state_text(snap) + " Reflection: " + reflection_text)
 
 
+def _plain_state(snap):
+    """The snapshot as plain words for chat: no numbers and no JSON."""
+    affect = snap.get("affect") or {}
+    drives = snap.get("drives") or {}
+    mood = affect.get("mood", 0.0)
+    if mood > MOOD_GOOD:
+        parts = ["my mood is good"]
+    elif mood < MOOD_LOW:
+        parts = ["my mood is low"]
+    else:
+        parts = ["my mood is calm"]
+    if drives.get("social", 1.0) < SOCIAL_LOW:
+        parts.append("I want company")
+    if drives.get("tiredness", 0.0) > TIREDNESS_HIGH:
+        parts.append("I am sleepy")
+    if drives.get("stress", 0.0) > STRESS_HIGH:
+        parts.append("I am tense")
+    if drives.get("curiosity", 1.0) < CURIOSITY_LOW:
+        parts.append("I want something new")
+    return ". ".join(parts) + "."
+
+
 def chat_prompt(snap, said, reply_plan):
-    return (HONESTY + " " + RULE + "Reply to the user in ONE short first-person sentence. "
-            "State: " + _state_text(snap) + " The user said: " + " / ".join(said) +
+    return (HONESTY + " " + CHAT_RULE + "Reply to the user in ONE short first-person sentence. "
+            "How I am now: " + _plain_state(snap) +
+            " The user said: " + " / ".join(said) +
             ". My plan: " + reply_plan + ".")
 
 
@@ -184,6 +219,7 @@ def default_caller(cfg):
         }
         if endpoint.rstrip("/").endswith("/api/generate"):   # Ollama
             payload["options"] = {"temperature": temperature, "num_predict": max_tokens}
+            payload["keep_alive"] = -1     # keep the model loaded between calls
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(endpoint, data=body,
                                      headers={"Content-Type": "application/json"})
@@ -235,6 +271,11 @@ def call(state, limits, place, prompt, caller=None):
         return _record(state, base, None, "rejected", "unknown place")
     if not cfg.get("enabled"):
         return _result(base, None, "off", "llm off")
+    places = cfg.get("places")
+    if places is None:                 # old limits.json: chat only
+        places = DEFAULT_PLACES
+    if place not in places:
+        return _record(state, base, None, "skipped", "place not enabled")
     budget = int(cfg.get("calls_per_cycle", CALLS_PER_CYCLE))
     lc = state.setdefault("llm_calls", {"cycle": -1, "count": 0})
     if lc.get("cycle") != cycle:

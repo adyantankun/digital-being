@@ -434,6 +434,12 @@ the being. It reads a read-only snapshot and never writes state.
   `wishes` (one short wish idea when a need pushes a wish), `night_note`
   (reflection words), `chat` (the reply inside a short conversation). Any other
   place name is rejected.
+- **Model places (`llm.places`):** `limits.json` `llm.places` lists the places
+  that may call the model. The default is `["chat"]`. If the key is missing
+  (an older `limits.json`), the code uses `["chat"]` too. Every other place
+  keeps its template words, and `state["llm_log"]` records
+  `skipped` with reason `place not enabled`. This check comes before the
+  one-call budget.
 - **One call per cycle:** `llm_calls = {cycle, count}`, at most
   `calls_per_cycle` (1). Places take turns by what happens in the cycle: chat
   first (if the user spoke), then night note (reflection at 20 cycles), then
@@ -444,7 +450,17 @@ the being. It reads a read-only snapshot and never writes state.
   OpenAI-style `choices`). The body also sends `"stream": false`, so Ollama
   returns one JSON object. Input = `words.snapshot(state)`: a deep copy of the
   cycle, drives, affect, traits, channels, goal, task, last rules,
-  self-summary and last 3 events.
+  self-summary and last 3 events. For an Ollama endpoint (`/api/generate`)
+  the request also sends `options: {temperature, num_predict}` (Ollama reads
+  the settings only there) and `keep_alive: -1` (the model stays loaded
+  between calls). Other endpoints do not get these two keys.
+- **Chat prompt (no JSON, no numbers):** the chat prompt does not carry the
+  state snapshot. `words._plain_state` turns it into plain words: mood good
+  (mood > 0.2), low (mood < -0.1) or calm; wanting company (social < 0.5);
+  sleepy (tiredness > 0.6); tense (stress > 0.5); wants something new
+  (curiosity < 0.5). The honesty line stays. `CHAT_RULE` says: never write any
+  number or digit, never list numbers, do not write JSON, write plain text
+  only, answer in one short sentence. The prompt has no digits and no braces.
 - **Reply reading (`words._read_reply`):** one JSON object is read as before.
   If an endpoint still sends a stream of JSON lines (one object per line, as
   Ollama does by default), the `response` pieces are joined into one text.
@@ -453,8 +469,9 @@ the being. It reads a read-only snapshot and never writes state.
   (`LLM_MODEL`, default `llama3.2:3b`; use `llama3.2:1b` on a slow CPU) and
   writes into his home `limits.json`: `enabled: true`, endpoint
   `http://127.0.0.1:11434/api/generate`, the model name, `timeout_s: 45`,
-  temperature 0.6, max_tokens 120, calls_per_cycle 1. Every other key in
-  `limits.json` is kept. If the home has no `limits.json` yet, it is copied
+  temperature 0.6, max_tokens 120, calls_per_cycle 1. After the pull it sends
+  one short request (`keep_alive: -1`, 4 tokens), so the model is loaded
+  before he starts. Every other key in `limits.json` is kept. If the home has no `limits.json` yet, it is copied
   from `being/limits.json` first. On a fresh Colab runtime the model is
   downloaded again (about 2 GB); it lives in the Colab machine, not Drive.
 - **Monitoring:** `runner.status(home)` adds `llm: {enabled, model, calls}`
@@ -812,7 +829,12 @@ These numbers override §12.4 and §13.2 where they differ.
   negative word list (`love`, `kind`, `good` ... / `hate`, `cruel`, `bad` ...).
   Negators (`not`, `no`, `never`, `don't` ...) within the 2 words before a word
   flip its sign; intensifiers (`very`, `really`, `so`, `truly`, `extremely`)
-  scale it. A neutral message is 0. The raw sum `raw` becomes
+  scale it. A curly apostrophe (`’`) is read as `'`. Four kind phrases count
+  as one kind word: `miss you`, `missed you`, `mean a lot`, `means a lot`
+  (negated when a negator stands in the 2 words before them). `mean` is
+  unkind only after `are`, `you're`, `so`, `being`, `very`, `really` or `was`;
+  "you mean a lot to me" is +0.5 and "what do you mean?" is 0, "you are
+  mean" is -0.5. A neutral message is 0. The raw sum `raw` becomes
   `raw / (|raw| + 1)`, rounded to 4 places, so it stays in (-1, 1):
   "I love you, my boy." = +0.5 and "I hate you." = -0.5.
 - **Message feelings:** each message in one cycle adds its meaning; the sum is

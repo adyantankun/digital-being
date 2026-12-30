@@ -18,6 +18,8 @@ Step 9 adds the habits switch in limits.json and keeps the last 100 reflection
 rows.
 Phase 2: message meaning moves feelings, the diary has a visible reply field,
 and a chat reply gets the language-model call before other places.
+Live fixes: the model speaks only in chat unless limits llm.places lists
+other places; the chat prompt uses plain words, no numbers and no JSON.
 """
 import random
 import time

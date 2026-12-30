@@ -47,7 +47,8 @@ class Step6Test(unittest.TestCase):
 
     def enable_llm(self, being, **kw):
         cfg = {"enabled": True, "endpoint": "", "timeout_s": 10,
-               "temperature": 0.6, "max_tokens": 120, "calls_per_cycle": 1}
+               "temperature": 0.6, "max_tokens": 120, "calls_per_cycle": 1,
+               "places": ["narrator", "wishes", "night_note", "chat"]}
         cfg.update(kw)
         self._patch_limits(being, "llm", **cfg)
 
@@ -142,9 +143,9 @@ class Step6Test(unittest.TestCase):
                     "seen", "stats", "help", "procedural", "strategies", "episodic"):
             self.assertEqual(on.state[key], off.state[key], key)
         self.assertEqual(on.store.log_lines()[-1]["text"] != off.store.log_lines()[-1]["text"], True)
-        # fields other than the words are the same
-        a = {k: v for k, v in on.store.log_lines()[-1].items() if k != "text"}
-        b = {k: v for k, v in off.store.log_lines()[-1].items() if k != "text"}
+        # fields other than the words are the same (time is a clock stamp)
+        a = {k: v for k, v in on.store.log_lines()[-1].items() if k not in ("text", "time")}
+        b = {k: v for k, v in off.store.log_lines()[-1].items() if k not in ("text", "time")}
         self.assertEqual(a, b)
 
         # a number-set attempt from the LLM changes no number either
@@ -177,8 +178,8 @@ class Step6Test(unittest.TestCase):
         la, lb = on.store.log_lines(), off.store.log_lines()
         self.assertEqual(len(la), len(lb))
         for x, y in zip(la, lb):
-            self.assertEqual({k: v for k, v in x.items() if k != "text"},
-                             {k: v for k, v in y.items() if k != "text"})
+            self.assertEqual({k: v for k, v in x.items() if k not in ("text", "time")},
+                             {k: v for k, v in y.items() if k not in ("text", "time")})
         self.assertTrue(any(e["status"] == "used" for e in on.state["llm_log"]))
         self.assertEqual(off.state["llm_log"], [])
 
@@ -252,7 +253,8 @@ class Step6Test(unittest.TestCase):
         # one call per cycle, reset on the next cycle
         st = new_state()
         st["cycle"] = 5
-        limits = {"llm": {"enabled": True, "calls_per_cycle": 1}}
+        limits = {"llm": {"enabled": True, "calls_per_cycle": 1,
+                          "places": ["narrator", "chat"]}}
         r1 = words.call(st, limits, "narrator", "p", caller=fake)
         r2 = words.call(st, limits, "chat", "p", caller=fake)
         self.assertEqual(r1["status"], "used")
@@ -302,6 +304,55 @@ class Step6Test(unittest.TestCase):
         self.assertIsNone(r["text"])
         self.assertEqual(st["llm_log"], [])
 
+    # --- the model speaks only in chat by default ---
+    def test_model_speaks_only_in_chat_by_default(self):
+        b, _ = self.make(llm=fake)
+        limits = b.store.limits()
+        self.assertEqual(limits["llm"]["places"], ["chat"])
+        # an old limits.json with no places key: chat only, no error
+        cfg = dict(limits["llm"])
+        cfg.update({"enabled": True, "endpoint": ""})
+        cfg.pop("places", None)
+        limits["llm"] = cfg
+        with open(b.store.limits_path, "w", encoding="utf-8") as f:
+            json.dump(limits, f, indent=1)
+
+        # a plain cycle: narrator uses its template
+        b.tick()
+        self.assertEqual(by_place(b.state, "narrator")[-1]["status"], "skipped")
+        self.assertEqual(by_place(b.state, "narrator")[-1]["reason"], "place not enabled")
+        self.assertIn("Curiosity is", b.store.log_lines()[-1]["text"])
+        self.assertNotIn(GOOD, b.store.log_lines()[-1]["text"])
+
+        # a message: chat gets the model words
+        b.user_message("hello there")
+        b.tick()
+        self.assertEqual(by_place(b.state, "chat")[-1]["status"], "used")
+        self.assertEqual(b.store.log_lines()[-1]["reply"], GOOD)
+
+        # reflection cycle: night note uses its template
+        b.state["cycle"] = 19
+        for _ in range(3):
+            memory.add_episode(b.state, "explore task_A: seen",
+                               ["explore", "task_A", "seen"], affect=0.4)
+        b.tick()
+        self.assertEqual(by_place(b.state, "night_note")[-1]["status"], "skipped")
+        self.assertEqual(b.state["reflect_log"][-1]["words"], "template")
+        self.assertNotEqual(b.state["reflect_log"][-1]["text"], GOOD)
+
+        # a pushed need: wish ideas use their template, no wish idea is saved
+        b.state["drives"]["curiosity"]["x"] = 0.20
+        b.state["streaks"]["curiosity"] = 5
+        b.tick()
+        self.assertEqual(by_place(b.state, "wishes")[-1]["status"], "skipped")
+        self.assertEqual(b.state["wish_ideas"], [])
+
+        # places set in limits decides which places call the model
+        st = new_state()
+        ls = {"llm": {"enabled": True, "calls_per_cycle": 2, "places": ["wishes"]}}
+        self.assertEqual(words.call(st, ls, "wishes", "p", caller=fake)["status"], "used")
+        self.assertEqual(words.call(st, ls, "chat", "p", caller=fake)["status"], "skipped")
+
     # --- the snapshot is read-only and the prompt carries the numbers ---
     def test_snapshot_is_read_only_and_prompts_read_it(self):
         b, _ = self.make()
@@ -320,7 +371,50 @@ class Step6Test(unittest.TestCase):
         self.assertIn("Do not set, change, or invent any number", p)
         self.assertIsInstance(words.wish_prompt(words.snapshot(st), ["rest"], "rest"), str)
         self.assertIsInstance(words.night_note_prompt(words.snapshot(st), "note", {}), str)
-        self.assertIsInstance(words.chat_prompt(words.snapshot(st), ["hi"], "plan"), str)
+        chat = words.chat_prompt(words.snapshot(st), ["hi"], "I chose rest: rested")
+        self.assertIsInstance(chat, str)
+
+    # --- the chat prompt: plain words, no JSON, no numbers ---
+    def test_chat_prompt_has_no_json_and_no_numbers(self):
+        snap = words.snapshot(new_state())
+        p = words.chat_prompt(snap, ["hello"], "I chose rest: rested")
+        self.assertIn(words.HONESTY, p)
+        self.assertIn("Never list numbers", p)
+        self.assertIn("one short sentence", p)
+        self.assertIn("Do not write JSON", p)
+        self.assertIn("The user said: hello", p)
+        self.assertFalse(any(ch.isdigit() for ch in p), p)
+        self.assertNotIn("{", p)
+        self.assertNotIn("}", p)
+        self.assertNotIn("curiosity\":", p)
+
+        def with_values(mood=0.0, social=0.9, tiredness=0.2, stress=0.2, curiosity=0.9):
+            s = {"affect": {"mood": mood},
+                 "drives": {"social": social, "tiredness": tiredness,
+                            "stress": stress, "curiosity": curiosity}}
+            return words._plain_state(s)
+
+        # calm with no strong needs
+        self.assertEqual(with_values(), "my mood is calm.")
+        # good mood, sleepy, tense, wants company, wants something new
+        self.assertEqual(with_values(mood=0.5, social=0.2, tiredness=0.8, stress=0.7,
+                                     curiosity=0.2),
+                         "my mood is good. I want company. I am sleepy. "
+                         "I am tense. I want something new.")
+        self.assertEqual(with_values(mood=-0.5), "my mood is low.")
+        # the thresholds are strict: on the line it is not triggered
+        self.assertEqual(with_values(mood=0.2), "my mood is calm.")
+        self.assertEqual(with_values(mood=-0.1), "my mood is calm.")
+        self.assertEqual(with_values(mood=0.21), "my mood is good.")
+        self.assertEqual(with_values(mood=-0.11), "my mood is low.")
+        self.assertEqual(with_values(social=0.5), "my mood is calm.")
+        self.assertIn("I want company", with_values(social=0.49))
+        self.assertEqual(with_values(tiredness=0.6), "my mood is calm.")
+        self.assertIn("I am sleepy", with_values(tiredness=0.61))
+        self.assertEqual(with_values(stress=0.5), "my mood is calm.")
+        self.assertIn("I am tense", with_values(stress=0.51))
+        self.assertEqual(with_values(curiosity=0.5), "my mood is calm.")
+        self.assertIn("I want something new", with_values(curiosity=0.49))
 
     # --- Drive copy every 10 cycles ---
     def test_drive_saves_state_every_10_cycles(self):
@@ -412,7 +506,8 @@ class Step6Test(unittest.TestCase):
         self.addCleanup(srv.server_close)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         port = srv.server_address[1]
-        for path, want in (("/plain", "Hello there."), ("/stream", "Hello there.")):
+        for path, want in (("/plain", "Hello there."), ("/stream", "Hello there."),
+                           ("/api/generate", "Hello there.")):
             cfg = {"endpoint": "http://127.0.0.1:%d%s" % (port, path),
                    "model": "test-model", "timeout_s": 5, "max_tokens": 40}
             got = words.default_caller(cfg)("Say hello.", cfg)
@@ -420,6 +515,13 @@ class Step6Test(unittest.TestCase):
             self.assertIs(seen["body"]["stream"], False)   # ask for one reply
             self.assertEqual(seen["body"]["model"], "test-model")
             self.assertEqual(seen["body"]["prompt"], "Say hello.")
+            if path.endswith("/api/generate"):       # Ollama
+                self.assertEqual(seen["body"]["keep_alive"], -1)
+                self.assertEqual(seen["body"]["options"],
+                                 {"temperature": 0.6, "num_predict": 40})
+            else:
+                self.assertNotIn("keep_alive", seen["body"])
+                self.assertNotIn("options", seen["body"])
 
     # --- old state files and old limits files ---
     def test_old_state_and_limits_files_are_upgraded(self):

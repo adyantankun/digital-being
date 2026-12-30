@@ -709,6 +709,10 @@ narrator (the cycle's words, and the sleep line), wishes (one short wish idea
 when a need pushes a wish), night_note (reflection words), chat (the reply
 inside a short conversation). Any other place name is rejected.
 
+limits.json llm.places decides which of these places call the model. The
+default is ["chat"]; a missing key also means ["chat"]. Other places use
+their templates and log skipped ("place not enabled").
+
 One call per cycle: llm_calls = {cycle, count}, at most calls_per_cycle (1).
 Places take turns by what happens in the cycle: night note first (when
 reflection runs at 20 cycles), then wish idea (when a need pushes), then chat
@@ -1378,6 +1382,35 @@ First run of the language-model path against a real model (Ollama 0.40.26,
 - **Not tested here:** a real Colab session (it needs your Google account in a
   browser) and the 3B model on Colab. The notebook code cells compile; the
   Drive and model cells were not run in Colab.
+
+---
+
+## 25. Live fixes: chat-only model, plain chat prompt, word meaning, warm model (30 Dec 2026)
+
+The rules are in `Digital_Being_Parameters.md` sections 14 and 20.
+
+- **Colab fixes first (76aafb6):** the model cell installs `zstd` and
+  `pciutils` before Ollama's installer, and Ollama requests send
+  `options: {temperature, num_predict}`.
+- **Model only in chat:** `limits.json` `llm.places` defaults to `["chat"]`;
+  a missing key means `["chat"]`. A place not listed records `skipped` with
+  reason `place not enabled` and uses its template. The narrator, wish ideas
+  and night note now stay on templates unless `llm.places` lists them.
+- **Chat prompt:** no state JSON and no numbers. `words._plain_state` gives
+  the model plain words (mood good/low/calm, wants company, sleepy, tense,
+  wants something new) with fixed thresholds. The honesty line stays;
+  `CHAT_RULE` says never to write or list numbers, no JSON, plain text, one
+  short sentence.
+- **Word meaning:** curly apostrophe read as `'`; kind phrases `miss you`,
+  `missed you`, `mean a lot`, `means a lot`; `mean` is unkind only after
+  `are`, `you're`, `so`, `being`, `very`, `really` or `was`. Tests: "you mean a
+  lot to me" > 0, "what do you mean?" = 0, "you are mean" < 0,
+  "I don’t hate you" > 0, "I missed you" > 0.
+- **Warm model:** Ollama requests send `keep_alive: -1`; the Colab model
+  cell sends one short load request after the pull.
+- **Check:** 173/173 tests pass in 124.1 s (170 old + 3 new); `checkup.py`
+  exits 0 with the same health totals. Two long-run test comparisons now
+  ignore the `time` field, which can differ by one second between two runs.
 
 ---
 

@@ -185,7 +185,8 @@ class RunnerTest(unittest.TestCase):
         lpath = os.path.join(home, "limits.json")
         with open(lpath, "r", encoding="utf-8") as f:
             limits = json.load(f)
-        limits["llm"].update({"enabled": True, "endpoint": "", "model": "llama3.2:3b"})
+        limits["llm"].update({"enabled": True, "endpoint": "", "model": "llama3.2:3b",
+                              "places": ["narrator", "chat"]})
         with open(lpath, "w", encoding="utf-8") as f:
             json.dump(limits, f, indent=1)
         runner.run(home, cycles=1, seed=7)
@@ -304,6 +305,8 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("ollama", joined)
         self.assertIn("http://127.0.0.1:11434/api/generate", joined)
         self.assertIn('llm.update({"enabled": True', joined)
+        # the model is loaded before the start cell and kept loaded
+        self.assertIn('"keep_alive": -1', joined)
         # every runner call in the talk/status/stop cells must use the Drive home
         for src in code[2:]:
             for line in src.splitlines():

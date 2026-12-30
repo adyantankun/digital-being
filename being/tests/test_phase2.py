@@ -53,6 +53,24 @@ class Phase2MessageTest(unittest.TestCase):
         self.assertGreater(social.message_meaning("I am very happy."),
                            social.message_meaning("I am happy."))
 
+    def test_word_meaning_phrases_apostrophes_and_mean(self):
+        m = social.message_meaning
+        self.assertGreater(m("you mean a lot to me"), 0.0)
+        self.assertEqual(m("what do you mean?"), 0.0)
+        self.assertLess(m("you are mean"), 0.0)
+        self.assertGreater(m("I don\u2019t hate you"), 0.0)   # curly apostrophe
+        self.assertGreater(m("I missed you"), 0.0)
+        # the other kind phrase and the other words before "mean"
+        self.assertGreater(m("that means a lot"), 0.0)
+        self.assertGreater(m("I miss you"), 0.0)
+        for cruel in ("you're mean", "so mean", "you are being mean",
+                      "very mean", "really mean", "he was mean"):
+            self.assertLess(m(cruel), 0.0, cruel)
+        # a negated kind phrase is not kind
+        self.assertLess(m("I do not miss you"), 0.0)
+        self.assertLess(m("I don\u2019t miss you"), 0.0)
+        self.assertEqual(m("I don\u2019t like it"), m("I don't like it"))
+
     def test_kind_words_lift_feelings_and_cruel_words_lower_them(self):
         kind = self.after_words("I love you, my boy.")
         neutral = self.after_words("the task is on the table")

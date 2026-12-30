@@ -140,6 +140,15 @@ run with `llama3.2:1b` gave real replies with 0 failed or ignored calls; the
 3B model needs about 12 GB of RAM, so use it on Colab. A real Colab session
 has not been run yet; that is the next step.
 
+The model now speaks only in chat by default (`limits.json` `llm.places`,
+default `["chat"]`); the narrator, wish ideas and night note use their
+templates unless listed there. The chat prompt has no JSON and no numbers:
+the code gives the model plain words about his mood and needs. The model
+stays loaded between calls (`keep_alive: -1`), and the model cell loads it
+once before he starts. Word meaning reads curly apostrophes, knows a few
+kind phrases ("miss you", "mean a lot") and treats "mean" as unkind only
+after words like "are" or "very".
+
 Still not connected from the analysis: memory retrieval by meaning and
 personality that can fall are later phases. The fly circuits are still
 separate from his choices.
