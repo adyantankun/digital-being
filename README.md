@@ -13,6 +13,29 @@ Code owns every number.**
 
 It uses plain Python 3 only. You do not need to install other packages.
 
+## The newborn (`newborn/`)
+
+A separate, small experiment next to the being. `being/` is left as it is.
+
+The newborn starts with no words and no named feelings. He has five inborn
+senses only: value, sting, did my action change anything, did someone else do
+it, and surprise. He touches, pushes or leaves objects (a colour and a shape),
+predicts what each action will do from what he has met before, groups his
+experiences by his own senses (without naming the groups), and learns words
+only from you. A word you say before he acts warns him if he already knows it,
+weighed by how often your warnings came true. There is no language model and
+no network code in `newborn/`.
+
+- Teach him on Colab with `newborn_colab.ipynb` (branch `newborn`): one moment
+  at a time, shown in plain English. Type a word, `try`, Enter, or `q`.
+- Live mode runs him alone, paced, and saves after every moment.
+- His home is `newborn_run/` (ignored by git); on Colab it is
+  `MyDrive/DigitalBeing/newborn_home`. It holds `self.json`, `choices.log`,
+  `backups/`, `snapshots/` and the `STOP` file.
+- He leaves an object or refuses a `try` -> the reason goes to `choices.log`
+  with his real numbers and the past moments behind them.
+- Tests: `python3 -m unittest discover -s newborn/tests -t .`
+
 ## Run it on Google Colab (free, no setup)
 
 Click this link to open the notebook in Google Colab:

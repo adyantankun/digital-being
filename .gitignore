@@ -4,3 +4,5 @@ __pycache__/
 /being_run/
 # Local full-home backups made before code changes.
 /being_home_backups/
+# The newborn's home: private state. Never commit it.
+/newborn_run/
