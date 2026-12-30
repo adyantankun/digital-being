@@ -275,6 +275,11 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("runner.start", joined)
         self.assertIn("runner.request_stop", joined)
         self.assertIn("runner.status", joined)
+        # every runner call in the talk/status/stop cells must use the Drive home
+        for src in code[2:]:
+            for line in src.splitlines():
+                if "runner." in line and "from being import" not in line:
+                    self.assertIn("HOME", line, line)
 
 
 if __name__ == "__main__":

@@ -14,8 +14,9 @@ cycles to <home>/checkpoints.jsonl and one line per run to
 <home>/runner_sessions.jsonl. A later run in the same home continues from the
 saved state.
 
-In a notebook (Google Colab): start(hours=12) runs in a background thread and
-returns at once, so the next cell can show status() and request_stop(home).
+In a notebook (Google Colab): start(home, hours=12) runs in a background
+thread and returns at once, so the next cell can show status(home) and
+request_stop(home). Pass the same home to every call.
 The runner never clears the stop flag by itself.
 """
 import argparse
