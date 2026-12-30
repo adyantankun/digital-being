@@ -173,13 +173,18 @@ def default_caller(cfg):
         endpoint = cfg_.get("endpoint")
         if not endpoint:
             raise RuntimeError("no endpoint")
-        body = json.dumps({
+        temperature = float(cfg_.get("temperature", TEMP))
+        max_tokens = int(cfg_.get("max_tokens", MAX_TOKENS))
+        payload = {
             "model": cfg_.get("model", "llama3.2:3b"),
             "prompt": prompt,
             "stream": False,           # one JSON reply, not line-by-line pieces
-            "temperature": float(cfg_.get("temperature", TEMP)),
-            "max_tokens": int(cfg_.get("max_tokens", MAX_TOKENS)),
-        }).encode("utf-8")
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if endpoint.rstrip("/").endswith("/api/generate"):   # Ollama
+            payload["options"] = {"temperature": temperature, "num_predict": max_tokens}
+        body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(endpoint, data=body,
                                      headers={"Content-Type": "application/json"})
         if cfg_.get("api_key"):
