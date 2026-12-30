@@ -988,13 +988,14 @@ the runner never clears the flag by itself. The flag is read before every cycle,
 so a run stops after its current cycle.
 
 Notebook for Google Colab (Digital_Being_Colab.ipynb): cell 1 clones the GitHub
-repository, cell 2 calls runner.start(hours=12) (a background thread; the cell
-returns at once), cell 3 shows runner.status(), cell 4 calls
-runner.request_stop(). Free Colab limits (not tested here: no Colab account on
-this machine): the runtime can be cut when the browser is idle or after some
-hours, and the files on the Colab machine are gone when the runtime resets. The
-state is on that machine; copy the home folder to Google Drive to keep it (the
-Step 6 Drive copy writes self.json every 10 cycles when Drive is mounted).
+repository, cell 2 mounts Google Drive (and stops with RuntimeError if Drive
+does not mount) and calls runner.start(HOME, hours=12) (a background thread;
+the cell returns at once). The status, send, read and stop cells pass the same
+Drive HOME to every runner call (status, is_running, send_message, recent_log,
+request_stop). His home is on Drive at MyDrive/DigitalBeing/being_run, with
+snapshots in snapshots/. Free Colab limits (not tested here: no Colab account
+on this machine): the runtime can be cut when the browser is idle or after
+some hours.
 
 Bounded logs (fix found while preparing hours-long runs): over 3000 cycles the
 state file grew from 138 KB to 236 KB because reflect_log (one row per 20
