@@ -441,9 +441,27 @@ the being. It reads a read-only snapshot and never writes state.
   to the template.
 - **Request:** temperature 0.6, max 120 tokens, timeout 10 s, one POST to
   `limits.json` `llm.endpoint` (a text field: `text`, `response`, `output`, or
-  OpenAI-style `choices`). Input = `words.snapshot(state)`: a deep copy of the
+  OpenAI-style `choices`). The body also sends `"stream": false`, so Ollama
+  returns one JSON object. Input = `words.snapshot(state)`: a deep copy of the
   cycle, drives, affect, traits, channels, goal, task, last rules,
   self-summary and last 3 events.
+- **Reply reading (`words._read_reply`):** one JSON object is read as before.
+  If an endpoint still sends a stream of JSON lines (one object per line, as
+  Ollama does by default), the `response` pieces are joined into one text.
+- **Model on Colab (notebook cell 2):** the optional cell installs Ollama if
+  missing, starts `ollama serve` on `127.0.0.1:11434`, pulls the model
+  (`LLM_MODEL`, default `llama3.2:3b`; use `llama3.2:1b` on a slow CPU) and
+  writes into his home `limits.json`: `enabled: true`, endpoint
+  `http://127.0.0.1:11434/api/generate`, the model name, `timeout_s: 45`,
+  temperature 0.6, max_tokens 120, calls_per_cycle 1. Every other key in
+  `limits.json` is kept. If the home has no `limits.json` yet, it is copied
+  from `being/limits.json` first. On a fresh Colab runtime the model is
+  downloaded again (about 2 GB); it lives in the Colab machine, not Drive.
+- **Monitoring:** `runner.status(home)` adds `llm: {enabled, model, calls}`
+  where `calls` counts the statuses in `state["llm_log"]` (last 100).
+  `format_status` prints `language model: off (template words)` or
+  `language model: on (<model>); last log: used N, skipped N, ignored N,
+  fallback N`. The Colab status cell shows this on every run.
 - **Safety check on every output (`words.check_output`):** it must be plain
   text (a dict/list with numbers = "number field" is rejected); text that
   asks to set or change a number ("set curiosity to 1.0", "curiosity = 1.0")

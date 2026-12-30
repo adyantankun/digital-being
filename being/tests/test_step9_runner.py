@@ -166,12 +166,36 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("stop flag: off", text)
         self.assertIn("sessions 1, checkpoints 3", text)
         self.assertIn("cycles done", text)
+        self.assertIn("language model: off (template words)", text)
         # status of a home that never ran says so, and makes no files
         empty = self.make_home()
         st0 = runner.status(empty)
         self.assertIsNone(st0["cycle"])
         self.assertIn("no saved state yet", runner.format_status(st0))
+        self.assertIn("language model: off", runner.format_status(st0))
         self.assertEqual(os.listdir(empty), [])
+
+    def test_status_shows_the_language_model_state(self):
+        home = self.make_home()
+        runner.run(home, cycles=1, seed=7)
+        st = runner.status(home)
+        self.assertFalse(st["llm"]["enabled"])
+        self.assertIn("language model: off (template words)", runner.format_status(st))
+        # turn the model on with no endpoint: the failed call falls back to template
+        lpath = os.path.join(home, "limits.json")
+        with open(lpath, "r", encoding="utf-8") as f:
+            limits = json.load(f)
+        limits["llm"].update({"enabled": True, "endpoint": "", "model": "llama3.2:3b"})
+        with open(lpath, "w", encoding="utf-8") as f:
+            json.dump(limits, f, indent=1)
+        runner.run(home, cycles=1, seed=7)
+        st = runner.status(home)
+        self.assertTrue(st["llm"]["enabled"])
+        self.assertEqual(st["llm"]["model"], "llama3.2:3b")
+        self.assertEqual(st["llm"]["calls"].get("fallback"), 1)
+        text = runner.format_status(st)
+        self.assertIn("language model: on (llama3.2:3b)", text)
+        self.assertIn("fallback 1", text)
 
     def test_time_limit(self):
         home = self.make_home()
@@ -275,6 +299,11 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("runner.start", joined)
         self.assertIn("runner.request_stop", joined)
         self.assertIn("runner.status", joined)
+        # the optional language-model cell installs Ollama and writes the
+        # endpoint, model and enabled flag into his home limits.json
+        self.assertIn("ollama", joined)
+        self.assertIn("http://127.0.0.1:11434/api/generate", joined)
+        self.assertIn('llm.update({"enabled": True', joined)
         # every runner call in the talk/status/stop cells must use the Drive home
         for src in code[2:]:
             for line in src.splitlines():

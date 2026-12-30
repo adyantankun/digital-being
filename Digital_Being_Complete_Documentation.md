@@ -1341,4 +1341,44 @@ numbers are in `Digital_Being_Parameters.md` section 20.
 
 ---
 
+## 24. Real model over HTTP and the Colab model cell (30 Dec 2026)
+
+First run of the language-model path against a real model (Ollama 0.40.26,
+`llama3.2:1b`, on this 2-core, 4 GB machine; the code and rules are in
+`Digital_Being_Parameters.md` section 14).
+
+- **Bug found and fixed:** the first real call failed with
+  `JSONDecodeError: Extra data`. Ollama's `/api/generate` sends one JSON object
+  per line by default, and `words.default_caller` read the whole body as one
+  JSON object. Now the request sends `"stream": false` and `words._read_reply`
+  also accepts a stream of JSON lines (it joins the `response` pieces). New
+  test: a local HTTP server in `test_step6.py` returns a single reply and a
+  streamed reply; the test also checks the request body.
+- **Model pull:** Ollama installed under `/tmp` (not in the repo), models
+  `llama3.2:1b` (1.3 GB) and `llama3.2:3b` (2.0 GB) pulled here.
+  `llama3.2:3b` could not load on this 4 GB machine (`llama-server` was killed
+  while loading). It fits on free Colab (about 12 GB RAM).
+- **Real calls (1B model, 2 cores):** chat 1.82 s, narrator 3.73 s, wish idea
+  5.42 s; all three passed the safety check. In a 12-cycle run in a temporary
+  home with the model on: 2 chat calls used, 10 narrator calls used, 2 narrator
+  calls skipped (the cycles where chat took the only call), 0 ignored, 0
+  fallback. Both messages got a real reply in the `reply` field. Speed was
+  about 0.1 cycles per second (each cycle waits for the model).
+- **Honest note on quality:** with the 1B model the words are weak. One reply
+  was meta talk about being a language model, one repeated the prompt rules,
+  and one narrator line invented a number list (it passed the safety check
+  because it set no number). The rules were kept: words only, numbers
+  unchanged. A larger model should be used for real runs.
+- **Colab notebook:** new optional cell 2 installs Ollama, starts it, pulls
+  `LLM_MODEL` and writes the `llm` block into his home `limits.json`
+  (`timeout_s: 45`, because a CPU model can be slower than 10 s). Start,
+  status and stop cells are renumbered. `runner.status` and the status cell
+  now show the model state and counts from `llm_log`. New runner test covers
+  the off line and an on model that fails to its template.
+- **Not tested here:** a real Colab session (it needs your Google account in a
+  browser) and the 3B model on Colab. The notebook code cells compile; the
+  Drive and model cells were not run in Colab.
+
+---
+
 End of document.

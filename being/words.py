@@ -138,6 +138,35 @@ def chat_prompt(snap, said, reply_plan):
 
 # ---------- the call: budget, timeout, fallback, log ----------
 
+def _read_reply(body):
+    """Parse one JSON reply, or a stream of JSON lines (Ollama default).
+
+    A streamed reply has one JSON object per line; the text pieces in
+    "response" are joined back together.
+    """
+    try:
+        return json.loads(body)
+    except ValueError:
+        pass
+    objs = []
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            objs.append(json.loads(line))
+        except ValueError:
+            continue
+    if not objs:
+        raise ValueError("unexpected LLM response")
+    if len(objs) > 1 and all(isinstance(o, dict) and isinstance(o.get("response"), str)
+                             for o in objs):
+        merged = dict(objs[-1])
+        merged["response"] = "".join(o["response"] for o in objs)
+        return merged
+    return objs[-1]
+
+
 def default_caller(cfg):
     """Small stdlib HTTP caller. Sends one POST and reads a text field."""
     def call(prompt, cfg_):
@@ -147,6 +176,7 @@ def default_caller(cfg):
         body = json.dumps({
             "model": cfg_.get("model", "llama3.2:3b"),
             "prompt": prompt,
+            "stream": False,           # one JSON reply, not line-by-line pieces
             "temperature": float(cfg_.get("temperature", TEMP)),
             "max_tokens": int(cfg_.get("max_tokens", MAX_TOKENS)),
         }).encode("utf-8")
@@ -155,7 +185,7 @@ def default_caller(cfg):
         if cfg_.get("api_key"):
             req.add_header("Authorization", "Bearer " + cfg_["api_key"])
         with urllib.request.urlopen(req, timeout=float(cfg_.get("timeout_s", TIMEOUT_S))) as r:
-            data = json.loads(r.read().decode("utf-8"))
+            data = _read_reply(r.read().decode("utf-8"))
         if isinstance(data, dict):
             for key in ("text", "response", "output"):
                 if isinstance(data.get(key), str):

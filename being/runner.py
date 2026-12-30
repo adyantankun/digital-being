@@ -252,11 +252,26 @@ def status(home=None):
     out = {"home": home, "stop_flag": stop_flag(home), "cycle": None,
            "sleeps": None, "memories": None, "rules": None, "habits_stored": None,
            "state_bytes": None, "updated": None, "sessions": 0,
-           "last_session": None, "checkpoints": 0, "last_checkpoint": None}
+           "last_session": None, "checkpoints": 0, "last_checkpoint": None,
+           "llm": {"enabled": False, "model": None, "calls": {}}}
+    lpath = os.path.join(home, "limits.json")
+    if os.path.exists(lpath):
+        try:
+            with open(lpath, "r", encoding="utf-8") as f:
+                llm = json.load(f).get("llm", {})
+            out["llm"]["enabled"] = bool(llm.get("enabled"))
+            out["llm"]["model"] = llm.get("model")
+        except (OSError, ValueError):
+            pass
     spath = os.path.join(home, "self.json")
     if os.path.exists(spath):
         with open(spath, "r", encoding="utf-8") as f:
             st = json.load(f)
+        calls = {}
+        for e in st.get("llm_log", []):
+            status = e.get("status")
+            calls[status] = calls.get(status, 0) + 1
+        out["llm"]["calls"] = calls
         out.update({
             "cycle": st.get("cycle"), "sleeps": st.get("sleeps"),
             "memories": len(st.get("episodic", [])),
@@ -286,6 +301,15 @@ def format_status(st):
                      % (st["cycle"], st["sleeps"], st["memories"], st["rules"],
                         st["habits_stored"]))
         lines.append("  state %d bytes, saved %s" % (st["state_bytes"], st["updated"]))
+    llm = st.get("llm") or {}
+    if llm.get("enabled"):
+        calls = llm.get("calls") or {}
+        order = ("used", "skipped", "ignored", "fallback")
+        parts = ["%s %d" % (k, calls[k]) for k in order if calls.get(k)]
+        lines.append("  language model: on (%s); last log: %s"
+                     % (llm.get("model"), ", ".join(parts) or "no calls yet"))
+    else:
+        lines.append("  language model: off (template words)")
     lines.append("  sessions %d, checkpoints %d" % (st["sessions"], st["checkpoints"]))
     last = st["last_session"]
     if last:

@@ -22,10 +22,11 @@ https://colab.research.google.com/github/adyantankun/digital-being/blob/main/Dig
 Then run the cells **one at a time**, from top to bottom. Do **not** use **Runtime -> Run all** — it would also run the stop cell and stop the being after a few seconds.
 
 1. The first cell gets the project files from GitHub.
-2. The second cell starts the being in the background for 12 hours (`HOURS` in that cell).
-3. The third cell shows where the being is now. Run it again at any time.
-4. The next two cells let you talk to the being while it runs: set `MESSAGE` and run the send cell, then run the read cell to see its reply in the diary.
-5. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
+2. The second cell (optional) installs Ollama, pulls a small language model, starts it and turns it on in his home. Skip it to run on template words only.
+3. The start cell starts the being in the background for 12 hours (`HOURS` in that cell).
+4. The status cell shows where the being is now. Run it again at any time. It shows if the language model is on and how its last calls went (used, skipped, ignored, fallback).
+5. The next two cells let you talk to the being while it runs: set `MESSAGE` and run the send cell, then run the read cell to see its reply in the diary.
+6. The last cell turns the stop flag on. It does nothing unless you set `STOP_NOW = True` first. The being stops after its current cycle.
 
 The start cell mounts Google Drive and keeps his home at
 `MyDrive/DigitalBeing/being_run`. It restores the newest readable state only
@@ -42,7 +43,12 @@ What to know about free Colab:
 - His home and its `snapshots/` folder live on Drive, so they survive a Colab
   reset.
 - The runner paces him at one cycle every 2 seconds (`pace_seconds` in
-  `limits.json`). A 12-hour run is about 21,600 cycles.
+  `limits.json`). A 12-hour run is about 21,600 cycles on template words.
+- With the language model on, each cycle waits for the model. On a 2-core
+  CPU, `llama3.2:1b` took about 10 seconds per cycle in a test here, so a
+  12-hour run is about 4,000 cycles. The 3B model needs about 12 GB of RAM
+  (free Colab has it); a 4 GB machine cannot load it. If a model call fails or
+  is too slow, the being uses its template words and keeps going.
 
 ## Run it on your computer
 
@@ -84,7 +90,7 @@ cd digital-being
 python3 -m unittest discover -s being/tests -t .
 ```
 
-All 168 tests should pass (about 2 minutes).
+All 170 tests should pass (about 2 minutes).
 
 To recheck his health after a change:
 
@@ -126,6 +132,13 @@ meaning of your words: kind words lift his feelings, cruel words lower them,
 and a cruel message can leave a negative memory. Each diary line has a
 separate `reply` field, shown by the read cell and `--replies`, and chat gets
 the one language-model call before the other places.
+
+The language model now runs for real over HTTP: the notebook has an optional
+cell that installs Ollama, pulls a small model and turns it on in his home,
+and the status cell shows the model state and its call counts. A 12-cycle
+run with `llama3.2:1b` gave real replies with 0 failed or ignored calls; the
+3B model needs about 12 GB of RAM, so use it on Colab. A real Colab session
+has not been run yet; that is the next step.
 
 Still not connected from the analysis: memory retrieval by meaning and
 personality that can fall are later phases. The fly circuits are still

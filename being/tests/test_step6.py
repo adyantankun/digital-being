@@ -383,6 +383,44 @@ class Step6Test(unittest.TestCase):
         self.assertEqual(len(b3.store.log_lines()), 10)
         self.assertEqual(b3.state["cycle"], 10)
 
+    # --- the real HTTP caller (local test server, no network) ---
+    def test_default_caller_reads_plain_and_streamed_replies(self):
+        import http.server
+        import threading
+        seen = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", 0))
+                seen["body"] = json.loads(self.rfile.read(n).decode("utf-8"))
+                if self.path == "/stream":
+                    body = (json.dumps({"response": "Hello", "done": False}) + "\n" +
+                            json.dumps({"response": " there.", "done": True}) + "\n")
+                else:
+                    body = json.dumps({"response": "Hello there.", "done": True})
+                data = body.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(srv.server_close)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+        for path, want in (("/plain", "Hello there."), ("/stream", "Hello there.")):
+            cfg = {"endpoint": "http://127.0.0.1:%d%s" % (port, path),
+                   "model": "test-model", "timeout_s": 5, "max_tokens": 40}
+            got = words.default_caller(cfg)("Say hello.", cfg)
+            self.assertEqual(got, want)
+            self.assertIs(seen["body"]["stream"], False)   # ask for one reply
+            self.assertEqual(seen["body"]["model"], "test-model")
+            self.assertEqual(seen["body"]["prompt"], "Say hello.")
+
     # --- old state files and old limits files ---
     def test_old_state_and_limits_files_are_upgraded(self):
         home = tempfile.mkdtemp(prefix="being_test_")
