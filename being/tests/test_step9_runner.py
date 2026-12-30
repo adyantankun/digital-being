@@ -294,7 +294,10 @@ class RunnerTest(unittest.TestCase):
         code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
         self.assertGreaterEqual(len(code), 4)
         for src in code:
-            compile(src, "Digital_Being_Colab.ipynb", "exec")
+            # a saved Colab run can hold shell lines like "!ollama ps"
+            py = "\n".join("" if line.lstrip().startswith("!") else line
+                          for line in src.splitlines())
+            compile(py, "Digital_Being_Colab.ipynb", "exec")
         joined = "\n".join(code)
         self.assertIn("https://github.com/adyantankun/digital-being.git", joined)
         self.assertIn("runner.start", joined)
