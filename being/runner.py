@@ -371,8 +371,8 @@ def send_message(home=None, text=""):
     return path
 
 
-def recent_log(home=None, n=8):
-    """Return the last n diary lines as (cycle, text) pairs."""
+def recent_entries(home=None, n=8):
+    """Return the last n diary entries (dicts, including the reply field)."""
     home = os.path.abspath(home or DEFAULT_HOME)
     path = os.path.join(home, "consciousness.log")
     if not os.path.exists(path):
@@ -387,10 +387,13 @@ def recent_log(home=None, n=8):
                 entries.append(json.loads(line))
             except ValueError:
                 continue
-    out = []
-    for e in entries[-max(1, int(n)):]:
-        out.append((e.get("cycle"), e.get("text")))
-    return out
+    return entries[-max(1, int(n)):]
+
+
+def recent_log(home=None, n=8):
+    """Return the last n diary lines as (cycle, text) pairs."""
+    return [(e.get("cycle"), e.get("text"))
+            for e in recent_entries(home, n)]
 
 
 # ---------- Command line ----------
@@ -444,8 +447,10 @@ def main(argv=None):
         print("Message left in: " + send_message(a.home, a.send))
         return 0
     if a.replies is not None:
-        for cycle, text in recent_log(a.home, a.replies):
-            print("[%d] %s" % (cycle, text))
+        for e in recent_entries(a.home, a.replies):
+            print("[%d] %s" % (e.get("cycle"), e.get("text")))
+            if e.get("reply"):
+                print("    Reply: %s" % e["reply"])
         return 0
     if a.status:
         print(format_status(status(a.home)))

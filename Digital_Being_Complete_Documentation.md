@@ -1305,6 +1305,40 @@ numbers are in `Digital_Being_Parameters.md` section 19; the measured run is in
   cycles (75 used, 4 skipped in checkup), and memory/personality/time fixes are
   later phases.
 
+## 23. Phase 2 (message meaning, visible reply, chat priority, 30 Dec 2026)
+
+This section overrides section 22 where it says Task 5 is not done. Rules and
+numbers are in `Digital_Being_Parameters.md` section 20.
+
+- **Feelings from words:** `social.message_meaning(text)` turns the words into
+  a number from -1 to +1 using a small word list, negation and intensifiers.
+  `appraisal.appraise` adds `0.8 × meaning` to valence and `0.25 × |meaning|`
+  to arousal; mood takes the same valence. A normal cycle carries the message
+  in the action's appraisal; a sleep cycle makes one social appraisal. If the
+  fence blocks the action, the words and their meaning wait for the next
+  allowed action, so the reply cycle still feels them. The conversation memory
+  valence is `clamp(0.3 + meaning, -1, 1)`, so a cruel message leaves a
+  negative memory and a kind one a stronger positive memory.
+- **Visible reply field:** every diary line now has a `reply` field (the reply
+  text on a conversation cycle, `null` otherwise), separate from the narrator
+  `text`. `runner.recent_entries` returns full entries; the Colab read cell and
+  `--replies` print a separate `Reply:` line.
+- **Chat first:** when user words arrive in a cycle, chat gets the one
+  language-model call first. The night note keeps its template, wish ideas skip
+  the call, and the narrator falls back. Without user words the old order and
+  the one-call budget are unchanged.
+- **Measured:** 168/168 tests pass in 136.9 s (160 old + 8 new in
+  `being/tests/test_phase2.py`). `python3 checkup.py` exits 0. Kind and cruel
+  words give identical state: False (was True). Chat reply calls: 79 used, 0
+  skipped (was 75 used, 4 skipped). Message forgotten after 903 cycles (same as
+  before). Health totals are unchanged: social at its 0.35 floor in 92.0% of
+  cycles; valence below zero in 19.2%; longest unhealthy stretch 26 cycles of
+  low order at startup.
+- **Not tested here:** a real language model over HTTP and a real Colab
+  session. Still open: memory retrieval by meaning and personality that can
+  fall are later phases; the review notes on pay-scaled prediction and
+  `runner.status()` damaged-file handling remain.
+
 ---
 
 End of document.

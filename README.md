@@ -84,7 +84,7 @@ cd digital-being
 python3 -m unittest discover -s being/tests -t .
 ```
 
-All 150 tests should pass (about 30 seconds).
+All 168 tests should pass (about 2 minutes).
 
 To recheck his health after a change:
 
@@ -114,17 +114,19 @@ It runs only in temporary folders and does not touch `being_run/`.
 
 ## Where it stands now
 
-Steps 0 to 9 and Phase 0/1 of the deep analysis are done. The being runs on its
-own for hours, saves his state, and stops on the stop flag. Phase 0 protects
-his home on Drive (or a chosen folder), snapshots it and paces the runner at
-2 seconds per cycle. Phase 1 connects his drives, feelings and reward learning:
-needs recover, stress falls again, sleep follows tiredness (not a 20-cycle
-timer), mood can be negative when starved, and learned values change goal and
-task choices. A task's `pay` field can make it pay more; the being learns which
-task pays and switches when the payoff moves.
+Steps 0 to 9 and Phases 0, 1 and 2 of the deep analysis are done. The being
+runs on its own for hours, saves his state, and stops on the stop flag. Phase 0
+protects his home on Drive (or a chosen folder), snapshots it and paces the
+runner at 2 seconds per cycle. Phase 1 connects his drives, feelings and reward
+learning: needs recover, stress falls again, sleep follows tiredness (not a
+20-cycle timer), mood can be negative when starved, and learned values change
+goal and task choices. A task's `pay` field can make it pay more; the being
+learns which task pays and switches when the payoff moves. Phase 2 reads the
+meaning of your words: kind words lift his feelings, cruel words lower them,
+and a cruel message can leave a negative memory. Each diary line has a
+separate `reply` field, shown by the read cell and `--replies`, and chat gets
+the one language-model call before the other places.
 
-Still not connected from the analysis: your messages do not yet change his
-inner state from their meaning (warm and hostile words give the same numbers),
-and his reply is not yet a separate visible diary field. Memory retrieval by
-meaning and personality that can fall are also later phases. The fly circuits
-are still separate from his choices.
+Still not connected from the analysis: memory retrieval by meaning and
+personality that can fall are later phases. The fly circuits are still
+separate from his choices.

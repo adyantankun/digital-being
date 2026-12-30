@@ -16,6 +16,8 @@ chat) with template fallback, a number-safety check, and a Drive copy of the
 state every 10 cycles.
 Step 9 adds the habits switch in limits.json and keeps the last 100 reflection
 rows.
+Phase 2: message meaning moves feelings, the diary has a visible reply field,
+and a chat reply gets the language-model call before other places.
 """
 import random
 import time
@@ -89,6 +91,7 @@ class Being:
         self.world = World(self.store.sandbox)
         self.llm = llm                 # optional text caller for tests or a model
         self._llm_note = None
+        self._message_meaning = 0.0    # feeling carried from this cycle's words
         loaded = self.store.load()
         self.state = _upgrade(loaded) if loaded else new_state()
 
@@ -126,7 +129,9 @@ class Being:
         ids = self.world.task_ids()
         asked = st["work"].get("ask_task")
         st["work"]["ask_task"] = None
+        meanings = []
         for i, it in enumerate(items):
+            meanings.append(social.message_meaning(it["text"]))
             drives.change(st["drives"], "social", 0.25)
             ch = st["channels"]
             ch["oxytocin"] = round(clamp(0.8 * ch["oxytocin"] + 0.2 * 1.0), 4)
@@ -138,6 +143,9 @@ class Being:
             if tid:
                 social.note_user_tip(st, tid)
             self._focus("heard: " + it["text"])
+        # a message kept from a blocked cycle still adds its meaning
+        self._message_meaning = round(
+            clamp(self._message_meaning + sum(meanings), -1.0, 1.0), 4)
         return items
 
     def _focus(self, item):
@@ -174,12 +182,15 @@ class Being:
         elif res["status"] == "ignored" and res.get("note"):
             self._llm_note = res["note"]
 
-    def reflect(self):
+    def reflect(self, use_llm=True):
         st = self.state
         st["last_reflection"] = st["cycle"]
         text, entry = reflect.run(st)
-        draft, status = self._words(
-            "night_note", words.night_note_prompt(words.snapshot(st), text, entry), text)
+        if use_llm:
+            draft, status = self._words(
+                "night_note", words.night_note_prompt(words.snapshot(st), text, entry), text)
+        else:
+            draft, status = text, "off"   # the one call is held for chat
         if status == "used":            # the LLM drafts the words, never the change
             entry["template_text"] = text
             entry["text"] = draft
@@ -214,11 +225,14 @@ class Being:
         st = self.state
         limits = self.store.limits()
         if action not in limits["allowed_actions"]:
+            # keep both the words and their feeling for the next allowed action
             out = "blocked"
             self._log(goal_id or action, action, out,
                       narrator.line(st, goal_id or action, action, out))
             self.store.save(st)
             return {"outcome": out, "reason": "not in allowed actions"}
+        message = self._message_meaning
+        self._message_meaning = 0.0
 
         need_before = drives.total_need(st["drives"])
         switch = False
@@ -237,6 +251,7 @@ class Being:
         actual = 1.0
         outcome = "done"
         strategy = None
+        reply = None
 
         if action == "explore":
             tid = task
@@ -317,7 +332,7 @@ class Being:
 
         need_after = drives.total_need(st["drives"])
         app = appraisal.appraise(st, ev, regulation=("label" if action == "label" else None),
-                                 need_change=need_before - need_after)
+                                 need_change=need_before - need_after, message=message)
         r_raw = need_before - need_after
         key = goals.q_key(action, task)
         self.learn(key, actual, r_raw)
@@ -345,10 +360,10 @@ class Being:
             reply = "I chose %s%s: %s" % (action, " " + task if task else "", outcome)
             reply, _ = self._words(
                 "chat", words.chat_prompt(words.snapshot(st), said, reply), reply)
-            social.save_conversation(st, reply)
+            social.save_conversation(st, reply, affect=social.conversation_affect(message))
         return {"outcome": outcome, "switch": switch, "valence": app["valence"],
                 "r_raw": round(r_raw, 4), "key": key, "touch": ev.get("kind"),
-                "strategy": strategy, "about": about,
+                "strategy": strategy, "about": about, "reply": reply,
                 "helped": bool(ev.get("helped"))}
 
     # ---------- Memory & Self: sleep (element 16) ----------
@@ -375,7 +390,7 @@ class Being:
         return summary
 
     # ---------- Log (element 5) ----------
-    def _log(self, goal, action, outcome, text, habit=None):
+    def _log(self, goal, action, outcome, text, habit=None, reply=None):
         st = self.state
         entry = {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -387,6 +402,7 @@ class Being:
             "emotion": {k: round(st["affect"][k], 3) for k in ("valence", "arousal", "mood")},
             "text": text,
             "habit": habit,
+            "reply": reply,
         }
         self.store.append_log(entry)
 
@@ -433,7 +449,8 @@ class Being:
             self._llm_note = None
         if notes:
             text += " " + " ".join(notes)
-        self._log(goal, action, result["outcome"], text, habit=habit_status)
+        self._log(goal, action, result["outcome"], text, habit=habit_status,
+                  reply=result.get("reply"))
         self.store.save(st)
         return goal
 
@@ -459,21 +476,30 @@ class Being:
         st["idle"] += 1
         self._llm_note = None
         self._senses()
+        said_now = bool(st.get("conversation"))
         drives.tick(st, self.rng)
         appraisal.fade(st)
         appraisal.update_channels(st)
 
         notes = []
         if st["cycle"] - st["last_reflection"] >= REFLECT_EVERY:
-            notes.append(self.reflect())
+            notes.append(self.reflect(use_llm=not said_now))
 
         if drives.sleep_due(st):
+            message = self._message_meaning
+            self._message_meaning = 0.0
+            if message:
+                appraisal.appraise(st, {"kind": "social", "newness": 0.0,
+                                        "goal_fit": 0.0, "certainty": 0.7,
+                                        "causality": 0.0, "control": 0.0},
+                                  need_change=0.0, message=message)
             said = list(st.get("conversation") or [])
+            reply = None
             if said:
                 reply = "I chose sleep: slept"
                 reply, _ = self._words(
                     "chat", words.chat_prompt(words.snapshot(st), said, reply), reply)
-                social.save_conversation(st, reply)
+                social.save_conversation(st, reply, affect=social.conversation_affect(message))
             summary = self.sleep_once()
             outcome = ("kept %d memories, %d new rules, %d self-changes, %d summary lines"
                        % (summary["kept"], summary["rules"], len(summary["self_changes"]),
@@ -487,13 +513,14 @@ class Being:
                 self._llm_note = None
             if notes:
                 text += " " + " ".join(notes)
-            self._log("sleep", "sleep", outcome, text)
+            self._log("sleep", "sleep", outcome, text, reply=reply)
             self.store.save(st)
             self._drive_check()
             return "sleep"
 
         cands = goals.generate(st, self.world, rng=self.rng)
-        self._wish_idea(cands, notes)
+        if not said_now:
+            self._wish_idea(cands, notes)
         chosen, scored, close = goals.select(st, cands)
         goal = self._choose_action(chosen, close, notes)
         self._drive_check()

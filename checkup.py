@@ -87,7 +87,7 @@ for _ in range(5000):
 print("same choices with scrambled values: %d / 5000"
       % sum(x["goal"] == y["goal"] for x, y in zip(log, log2)))
 
-# 3. do your words matter? (Task 5, not part of Phase 1; kept as a baseline)
+# 3. do your words matter? Kind and cruel words must give different states.
 states = []
 for msg in ("I love you, my boy.", "I hate you."):
     b, _ = new()
@@ -112,7 +112,7 @@ for i in range(1, 5001):
         break
 print("message forgotten after cycles:", span or "more than 5000")
 
-# 5. with a language model on, does he get to answer? (Task 5 baseline)
+# 5. with a language model on, does he get to answer? Chat must get the call.
 b, _ = new(llm=lambda prompt, cfg: "Hello.")
 lim = b.store.limits()
 lim["llm"]["enabled"] = True

@@ -32,6 +32,59 @@ HELP_BACK_AFTER = 2            # failures in a row: help comes back by 1 step
 
 CONVERSATION_TAGS = ("conversation", "user", "social")
 
+# --- word meaning: how a message feels, from -1 (cruel) to +1 (kind) ---
+POSITIVE_WORDS = frozenset((
+    "love", "loved", "loves", "loving", "like", "liked", "likes",
+    "good", "great", "best", "kind", "kindness", "nice", "warm", "sweet",
+    "thanks", "thank", "proud", "glad", "happy", "joy", "beautiful",
+    "smart", "brave", "calm", "safe", "friend", "help", "helpful",
+    "care", "welcome", "well", "wonderful", "amazing", "please",
+    "hello", "hi", "hey",
+))
+NEGATIVE_WORDS = frozenset((
+    "hate", "hated", "hates", "hating", "bad", "awful", "terrible",
+    "horrible", "stupid", "idiot", "useless", "cruel", "mean", "ugly",
+    "angry", "sad", "afraid", "scared", "worried", "upset", "hurt",
+    "hurts", "pain", "broken", "wrong", "dumb", "fool", "trash",
+    "garbage", "shut", "die", "kill", "lonely", "alone", "worst",
+))
+NEGATORS = frozenset((
+    "not", "no", "never", "dont", "don't", "doesnt", "doesn't",
+    "didnt", "didn't", "isnt", "isn't", "arent", "aren't", "wasnt",
+    "wasn't", "werent", "weren't", "wont", "won't", "cant", "can't",
+    "cannot", "couldnt", "couldn't", "shouldnt", "shouldn't", "wouldnt",
+    "wouldn't", "hadnt", "hadn't", "hasnt", "hasn't", "havent", "haven't",
+))
+INTENSIFIERS = {"very": 1.5, "really": 1.5, "so": 1.3, "truly": 1.5,
+               "extremely": 2.0}
+NEGATION_WINDOW = 2
+
+
+def message_meaning(text):
+    """How the words of a message feel, from -1 (cruel) to +1 (kind).
+
+    A small word list with simple negation ("not love" is negative) and
+    intensifiers ("very good" is stronger). Unknown words add nothing. The
+    same words always give the same number.
+    """
+    tokens = re.findall(r"[a-z']+", str(text).lower())
+    raw = 0.0
+    for i, tok in enumerate(tokens):
+        if tok in POSITIVE_WORDS:
+            base = 1.0
+        elif tok in NEGATIVE_WORDS:
+            base = -1.0
+        else:
+            continue
+        window = tokens[max(0, i - NEGATION_WINDOW):i]
+        if sum(1 for w in window if w in NEGATORS) % 2:
+            base = -base
+        if i > 0 and tokens[i - 1] in INTENSIFIERS:
+            base *= INTENSIFIERS[tokens[i - 1]]
+        raw += base
+    score = raw / (abs(raw) + 1.0) if raw else 0.0
+    return round(clamp(score, -1.0, 1.0), 4)
+
 
 # ---------- user model: beliefs as guesses ----------
 
@@ -196,12 +249,20 @@ def record_help(state, task, success, helped):
 
 
 # ---------- short conversations: one diary line ----------
+CONVERSATION_BASE_AFFECT = 0.3
 
-def save_conversation(state, reply):
+
+def conversation_affect(message=0.0):
+    """Memory valence of one conversation: the base 0.3 plus word meaning."""
+    return round(clamp(CONVERSATION_BASE_AFFECT + float(message), -1.0, 1.0), 4)
+
+
+def save_conversation(state, reply, affect=CONVERSATION_BASE_AFFECT):
     """Save the short conversation (user words + my reply) as ONE diary line.
 
     The user messages of one cycle and the being's reply in that cycle become
-    one record. Source user_message, confidence 0.7, affect 0.3.
+    one record. Source user_message, confidence 0.7. Affect starts at 0.3 for
+    the social contact and adds the meaning of the words (from -1 to +1).
     """
     texts = state.get("conversation") or []
     if not texts:
@@ -211,4 +272,4 @@ def save_conversation(state, reply):
     event = "conversation: user said: %s; %s" % (said, reply)
     return memory.add_episode(
         state, event, tags=list(CONVERSATION_TAGS), source="user_message",
-        confidence=0.7, affect=0.3, time_str=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        confidence=0.7, affect=float(affect), time_str=time.strftime("%Y-%m-%dT%H:%M:%S"))

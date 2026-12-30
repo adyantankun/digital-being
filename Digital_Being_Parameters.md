@@ -783,3 +783,41 @@ values to make the disconnected loop healthy, not tuned as measurements.
   `LATEST.txt`).
 - **Private home:** `being_run/` and `being_home_backups/` are ignored by git.
   Colab keeps HOME on Drive at `MyDrive/DigitalBeing/being_run`.
+
+---
+
+## 20. Phase 2: message meaning, visible reply, chat priority (30 Dec 2026)
+
+These numbers override §12.4 and §13.2 where they differ.
+
+- **Word meaning:** `social.message_meaning(text)` reads a small positive and
+  negative word list (`love`, `kind`, `good` ... / `hate`, `cruel`, `bad` ...).
+  Negators (`not`, `no`, `never`, `don't` ...) within the 2 words before a word
+  flip its sign; intensifiers (`very`, `really`, `so`, `truly`, `extremely`)
+  scale it. A neutral message is 0. The raw sum `raw` becomes
+  `raw / (|raw| + 1)`, rounded to 4 places, so it stays in (-1, 1):
+  "I love you, my boy." = +0.5 and "I hate you." = -0.5.
+- **Message feelings:** each message in one cycle adds its meaning; the sum is
+  clamped to [-1, 1]. In `appraisal.appraise`, valence adds
+  `0.8 × meaning` and arousal adds `0.25 × |meaning|`; mood takes the same
+  valence update. The action's own appraisal carries the message in the normal
+  cycle; a sleep cycle makes one social appraisal with the message when the
+  meaning is not 0. A neutral message adds no feeling term. If the allowed-actions
+  fence blocks the action, the meaning is not consumed: it waits with the user
+  words and adds to the next cycle's words, so the reply cycle still feels it.
+- **Conversation memory:** the conversation episode valence is
+  `clamp(0.3 + meaning, -1, 1)`: 0.3 for neutral words (same as before), higher
+  for kind words, negative for cruel words. Source, confidence 0.7 and tags
+  are unchanged. Social need (+0.25), oxytocin-like and the social counter are
+  unchanged once per message.
+- **Visible reply field:** every `consciousness.log` line has a `reply` field:
+  the reply text on a conversation cycle, `null` otherwise. It is separate
+  from the narrator `text`. `runner.recent_entries(home, n)` returns the full
+  entries; the Colab read cell and `python3 -m being.runner --replies` print a
+  separate `Reply: ...` line when it is not null. `runner.recent_log` still
+  returns (cycle, text) pairs.
+- **Chat priority:** when user words arrived in a cycle, chat is the only place
+  that may use the language model call that cycle. The night note (reflection)
+  keeps its template words, wish ideas skip the call, and the narrator falls
+  back as before. On other cycles the order is unchanged (night note, then
+  wish idea, then narrator). The budget stays one call per cycle.
