@@ -106,7 +106,10 @@ class Mind:
     # ---------- words ----------
     def hear(self, gi, word):
         words = self.groups[gi]["words"]
-        words[word] = words.get(word, 0) + 1
+        for other in words:
+            if other != word:
+                words[other] *= 0.5      # a different name weakens the old one
+        words[word] = min(3, words.get(word, 0) + 1)
 
     def say(self, gi):
         words = self.groups[gi]["words"]

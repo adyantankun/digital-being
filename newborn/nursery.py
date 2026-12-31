@@ -5,12 +5,14 @@ touches, pushes or leaves. Touch and push give senses, a group and learning.
 Leaving ends the moment: no group, no word, no learning. Leaving and refusing
 an owner's "try" are written to choices.log with his real numbers.
 
-Words come only from the owner. In teach mode the owner types a word before
-he acts. If he already knows that word, it warns him and changes what he
-expects, weighed by how often the owner's warnings have come true.
+Words come only from the owner. A word typed before he acts is a warning: if
+he knows it, it changes what he expects, weighed by how often the owner's
+warnings have come true. It never becomes a name. Names are typed after the
+owner has seen what happened, and can correct an earlier name.
 """
 import os
 import random
+import threading
 import time
 
 from .mind import ACTIONS, ACTED, SENSE_KEYS, EXPLORE_RANGE, LEARN_RANGE
@@ -21,6 +23,12 @@ WATCH_WINDOW = 50
 WATCH_LOW = -0.05
 WATCH_RECOVER = 0.0
 DEFAULT_PACE = 2.0
+
+_TURNS = {}      # home -> [lock, number of teaching sessions so far]
+
+
+def _turn(home):
+    return _TURNS.setdefault(os.path.abspath(home), [threading.Lock(), 0])
 
 
 def public_object(obj):
@@ -60,7 +68,7 @@ class Sim:
         return {"moment": self.moment + 1, "object": public_object(o),
                 "own": {a: self.mind.predict(o, a) for a in ACTIONS}}
 
-    def finish(self, plan, word=None, suggest=None):
+    def finish(self, plan, word=None, suggest=None, name=True):
         """He chooses and acts; senses, grouping, words, trust and learning."""
         obj = self.world.current
         m = plan["moment"]
@@ -83,7 +91,7 @@ class Sim:
             surprise = abs(outcome["value"] - choice["expected"][action]["value"])
             senses = self.mind.sense_vector(outcome, surprise)
             gi = self.mind.group_into(senses, m)
-            if word is not None:
+            if word is not None and name:
                 self.mind.hear(gi, word)
             warning = choice["warning"]
             if warning is not None:
@@ -221,10 +229,10 @@ class Nursery:
             self.save()
         return self.sim.begin(fresh=fresh, obj=obj)  # after a restore, save on the next moment
 
-    def finish(self, plan, word=None, suggest=None):
+    def finish(self, plan, word=None, suggest=None, name=True):
         if self.stopped():
             return None
-        rec = self.sim.finish(plan, word=word, suggest=suggest)
+        rec = self.sim.finish(plan, word=word, suggest=suggest, name=name)
         if rec.get("choice_entry") is not None:
             self.store.append_choice(rec["choice_entry"])
         self.save()
@@ -308,11 +316,22 @@ def format_group(sim, gi):
 
 # ---------- teach mode ----------
 def teach(home, input_fn=input, print_fn=print, seed=None):
-    """One moment at a time, shown in plain English. Works with input()."""
+    """One moment at a time, shown in plain English. Works with input().
+
+    If he is running in live mode here, he pauses until teaching ends."""
+    turn = _turn(home)
+    with turn[0]:
+        try:
+            return _teach(home, input_fn, print_fn, seed)
+        finally:
+            turn[1] += 1
+
+
+def _teach(home, input_fn, print_fn, seed):
     n = Nursery(home, seed=seed)
     print_fn("Teach mode. He is at moment %d." % n.sim.moment)
-    print_fn("Type a word to name what you see, 'try' to suggest touching, "
-             "Enter for nothing, 'q' to quit.")
+    print_fn("Before he acts: a word warns him, 'try' suggests touching. "
+             "After: name what happened. Enter skips, 'q' quits.")
     while True:
         plan = n.begin(fresh=True)
         if plan.get("stopped"):
@@ -324,7 +343,7 @@ def teach(home, input_fn=input, print_fn=print, seed=None):
         for line in describe_expectations(plan["own"]):
             print_fn("  he expects " + line)
         try:
-            ans = input_fn("Your word, 'try', or Enter (q to quit): ")
+            ans = input_fn("Your word to warn him, 'try', or Enter: ")
         except EOFError:
             break
         ans = (ans or "").strip()
@@ -334,29 +353,29 @@ def teach(home, input_fn=input, print_fn=print, seed=None):
         if ans.lower() == "try":
             suggest = "touch"
         elif ans != "":
-            word = ans
-        rec = n.finish(plan, word=word, suggest=suggest)
+            word = ans.lower().strip(" .!?")
+        rec = n.finish(plan, word=word, suggest=suggest, name=False)
         if rec is None:
             print_fn("STOP is on. Teach mode stopped.")
             break
-        if word is not None and rec["action"] == "leave":
-            print_fn("He heard '%s'." % word)
+        if word is not None and rec["choice"]["warning"] is None:
+            print_fn("  He does not know '%s' yet, so it changed nothing." % word)
         print_fn("  " + describe_action(rec))
         if rec["action"] != "leave":
             if rec["said"] is not None:
                 print_fn("  He says: '%s'." % rec["said"])
             else:
                 print_fn("  He asks: what was that?")
-                try:
-                    ans2 = input_fn("  Type a word for it, or Enter: ")
-                except EOFError:
-                    break
-                ans2 = (ans2 or "").strip()
-                if ans2.lower() == "q":
-                    break
-                if ans2:
-                    n.name_last(ans2)
-                    print_fn("  He heard '%s'." % ans2)
+            try:
+                ans2 = input_fn("  Name what happened, or Enter: ")
+            except EOFError:
+                break
+            ans2 = (ans2 or "").strip()
+            if ans2.lower() == "q":
+                break
+            if ans2:
+                n.name_last(ans2.lower().strip(" .!?"))
+                print_fn("  He heard '%s'." % ans2)
         if rec["care_event"]:
             e = rec["care_event"]
             if e["event"] == "care_on":
@@ -373,7 +392,9 @@ def teach(home, input_fn=input, print_fn=print, seed=None):
 def live(home, moments=None, hours=None, pace=DEFAULT_PACE, seed=None,
          progress=None):
     """He runs alone, paced, and saves after every moment."""
-    n = Nursery(home, seed=seed)
+    turn = _turn(home)
+    with turn[0]:
+        n, seen = Nursery(home, seed=seed), turn[1]
     if pace is None:
         pace = DEFAULT_PACE
     started = time.time()
@@ -390,7 +411,10 @@ def live(home, moments=None, hours=None, pace=DEFAULT_PACE, seed=None,
             reason = "time up"
             break
         t0 = time.time()
-        rec = n.moment(fresh=False)
+        with turn[0]:
+            if seen != turn[1]:          # he was taught: load what he learned
+                n, seen = Nursery(home, seed=seed), turn[1]
+            rec = n.moment(fresh=False)
         if rec is None:
             reason = "stop"
             break
